@@ -18,3 +18,5 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 
 A的第9章新增`test_device.py`、`test_control.py`、`test_engine.py`、`test_model_runner.py`，覆盖功率积分、完成/拔枪截断、需求修改、容量事件、计划失效、缓存序号、失败回滚、未来信息隔离、真实数据哈希及增量包边界。
 完整模型验收：`python -m src.edge.check_model --check`。该入口另运行人工手算和真实事件的测试功率回放，不代表B/C完整闭环或正式算法性能验证。
+
+`test_cloud.py` 验证快照调度去重、执行报告乱序、白名单和批量可重复性。将 `EV_TEST_MQTT` 设为 `1` 后，同一套命令还会用本机 Mosquitto 的独立端口跑 MQTT、FastAPI、Streamlit 和导出链路。Mosquitto 可由 PATH 或 `MOSQUITTO_EXE` 指定。

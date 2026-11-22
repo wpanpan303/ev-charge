@@ -3,7 +3,7 @@
 根据课程《完整实施方案》第 7 章建立的项目骨架。
 
 当前已完成：项目骨架、统一配置、真实样本审计、字段清洗、私有事件与公开快照隔离、本机环境自检，以及A的事件引擎/设备模型与离线回放。
-尚待实现：自动下载器、B的正式算法与网关、C的MQTT业务接入/API/看板、完整闭环和正式对照实验。
+本分支已接入 C 的 MQTT、SQLite、API、看板和样例批量，能用 A 的设备引擎运行人工 MQTT 验收。仍需接入 B 的正式算法与网关、团队冻结队列和正式对照实验。
 人工手算与真实事件的测试功率回放已可运行；当前不产生正式调度策略性能结论。
 
 ## GitHub三人协作与新成员开始
@@ -107,7 +107,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m src.common.config --check --require-data
 ```
 
-`src.edge.main`已提供下方第9章离线模型模式；完整MQTT业务链路和看板仍待B/C接入。
+`src.edge.main` 提供 A 的离线模型模式。C 的本机 MQTT 样例见[云端验收与对接](docs/c-integration.md)。
 MQTT代理可以单独验证：
 
 ```powershell
@@ -229,7 +229,7 @@ Mosquitto 2.1.2从官方安装器解包到项目 `tools/mosquitto`，未执行�
 ```
 
 自检只关闭自己启动的代理，不会停止其他进程。六个业务入口均支持`--check-config`；该选项不启动业务。
-`download`、`cloud.main`、`experiments.run`和`ui.app`的业务仍未实现，普通启动会明确提示；`edge.main`已有下方第9章的A离线模型模式。
+`cloud.main`、`experiments.run` 和 `ui.app` 的验收命令见[云端验收与对接](docs/c-integration.md)。`edge.main` 支持下方第 9 章的 A 离线模型模式。
 
 ## A的第9章设备模型与回放 已实现
 
