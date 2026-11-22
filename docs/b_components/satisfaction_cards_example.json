@@ -1,0 +1,62 @@
+{
+  "说明": "B 的满足率卡片样例，直接由 ui.components_b.satisfaction_cards(metrics.json) 生成",
+  "cards": [
+    {
+      "label": "需求满足率",
+      "value": 100.0,
+      "unit": "%",
+      "help": "min(交付,目标) 之和 ÷ 目标之和，只统计冻结队列",
+      "source_key": "satisfaction_percent"
+    },
+    {
+      "label": "完成率",
+      "value": 100.0,
+      "unit": "%",
+      "help": "缺电为 0 的会话数 ÷ 有效会话数；LP 目标是最小化总缺电，不最大化完成车数",
+      "source_key": "completion_percent"
+    },
+    {
+      "label": "总缺电量",
+      "value": 0.0,
+      "unit": "kWh",
+      "help": "Σ max(目标−交付, 0)，单位 kWh",
+      "source_key": "total_unmet_kwh"
+    },
+    {
+      "label": "峰值功率",
+      "value": 6.0,
+      "unit": "kW",
+      "help": "实际站点总功率最大值，单位 kW",
+      "source_key": "peak_power_kw"
+    }
+  ],
+  "caption": "交付/目标 7.000/7.00 kWh · 策略 rolling_lp · 容量 6 kW · 人工样例（不可外推）",
+  "source_metrics": {
+    "completion_percent": 100.0,
+    "eligible_session_count": 3,
+    "excess_energy_kwh": 0.0,
+    "excluded_session_count": 0,
+    "fallback_count": 0,
+    "limit_exceedance_hours": 0.0,
+    "overdelivered_kwh": 0.0,
+    "p90_unmet_kwh": 0.0,
+    "peak_power_kw": 6.0,
+    "peak_reduction_percent": null,
+    "reference_peak_kw": null,
+    "satisfaction_percent": 100.0,
+    "served_kwh": 7.0,
+    "solver_failure_count": 0,
+    "solver_time_p50_ms": 7.40075,
+    "solver_time_p95_ms": 9.30792,
+    "total_delivered_kwh": 6.999999,
+    "total_target_kwh": 7.0,
+    "total_unmet_kwh": 0.0
+  },
+  "source_meta": {
+    "strategy": "rolling_lp",
+    "capacity_kw": 6.0,
+    "data_mode": "fixture",
+    "window": null,
+    "cohort": null
+  }
+}
