@@ -50,6 +50,7 @@ def calculate_run_metrics(
     solver_records,
     reference_peak_kw=None,
     energy_tolerance_kwh=1e-5,
+    cohort_session_ids=None,
 ):
     """
     根据一次run的实际执行记录计算正式指标。
@@ -73,9 +74,19 @@ def calculate_run_metrics(
     telemetry = telemetry or []
     solver_records = solver_records or []
 
+    # 第18章：主指标只统计冻结队列，一车一次。cohort_session_ids 为 None 表示
+    # 不过滤（人工三车或单日窗口时队列就是全部会话）；给出清单时，队列外的
+    # 会话（跨日背景负载、竞争对手车辆）只进 runs 记录，不进满足率分母。
+    cohort = (None if cohort_session_ids is None
+              else {str(value) for value in cohort_session_ids})
+    cohort_excluded = 0
+
     eligible_sessions = []
 
     for session in sessions:
+        if cohort is not None and str(session.get("session_id")) not in cohort:
+            cohort_excluded += 1
+            continue
         target_kwh = _nonnegative_float(
             session.get("target_kwh", 0.0),
             "target_kwh",
@@ -325,6 +336,7 @@ def calculate_run_metrics(
         "fallback_count": fallback_count,
         "reference_peak_kw": reference_peak_kw,
         "peak_reduction_percent": peak_reduction_percent,
+        "cohort_filtered_out_count": cohort_excluded,
     }
 
 

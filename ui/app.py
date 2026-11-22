@@ -10,6 +10,7 @@ from src.common.config import load_config
 from src.common.entrypoint import check_only_main
 from src.experiments.records import power_figure
 from ui.a_components import vehicle_rows
+from ui import components_b
 
 
 def render_page():
@@ -225,6 +226,10 @@ def render_page():
                 st.info("当前数据模式尚无可展示的批量策略比较结果。完成正式批量运行后，此处自动读取API结果。")
                 return
             st.caption("三种受限策略使用同一设备模型；ASAP仅为无站级容量限制的独立参考。数值来自本次数据模式的批量产物。")
+            comparison = [dict(row["metrics"], run_id=row["run_id"],
+                               strategy=row["strategy"], capacity_kw=row["capacity_kw"])
+                          for row in rows]
+            components_b.render_comparison_chart(comparison, st=st)
             st.dataframe([{"策略": strategy_names.get(row["strategy"], row["strategy"]), "容量 (kW)": row["capacity_kw"],
                            "需求满足率 (%)": row["metrics"].get("satisfaction_percent"),
                            "车辆完成率 (%)": row["metrics"].get("completion_percent"),

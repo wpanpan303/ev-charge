@@ -41,7 +41,7 @@ from typing import Any, Callable, Mapping
 from src.algorithms import (STRATEGY_NAMES, requires_site_cap,
                             schedule as run_strategy)
 from src.algorithms.adapter import to_algorithm_view
-from src.data.normalize import normalize, parse_time
+from src.data.normalize import normalize, parse_time, utc
 from src.edge.event_log import EdgeEventRecorder
 from src.edge.gateway import EdgeGateway
 from src.edge.plan_builder import build_plan_message, build_power_plan
@@ -203,6 +203,164 @@ def run_once(strategy: str, *, case: Mapping[str, Any], raw: list[dict[str, Any]
         reference_peak_kw=reference_peak_kw)
 
 
+def slice_events_for_window(events: list[dict[str, Any]],
+                            window_start: str | None = None,
+                            window_end: str | None = None
+                            ) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
+    """按评测窗口切出事件子集，同时保住"窗口开始仍连接"的背景负载会话。
+
+    第17章要求"测试开始前仍连接的车作为背景负载，从各自接入时开始运行，带入该策略
+    自己的剩余状态"，所以 sim_start 会自动前移到这些背景会话的最早接入时刻；否则
+    它们会在窗口起点凭空消失，功率曲线突然塌一截。
+
+    返回 (selected_events, sim_start_utc, info)。
+    """
+    if not events:
+        raise ValueError("事件流为空")
+
+    plugins: dict[str, Any] = {}
+    unplugs: dict[str, Any] = {}
+    for event in events:
+        moment = parse_time(event["effective_at"])
+        if event["event_type"] == "PLUGIN":
+            plugins[event["session_id"]] = moment
+        elif event["event_type"] == "UNPLUG":
+            unplugs[event["session_id"]] = moment
+    if not plugins:
+        raise ValueError("事件流里没有任何 PLUGIN")
+
+    first = min(plugins.values())
+    last = max(parse_time(event["effective_at"]) for event in events)
+    start = parse_time(window_start) if window_start else first
+    end = parse_time(window_end) if window_end else last
+    if end <= start:
+        raise ValueError("window_end 必须晚于 window_start")
+
+    # 窗口开始时仍连接的会话 → 背景负载，必须从它们的接入时刻开始仿真
+    background = [
+        session_id for session_id, connected_at in plugins.items()
+        if connected_at < start and unplugs.get(session_id, end) > start
+    ]
+    sim_start = min((plugins[session_id] for session_id in background), default=start)
+
+    selected = [
+        event for event in events
+        if sim_start <= parse_time(event["effective_at"]) <= end
+    ]
+    if not selected:
+        raise ValueError("窗口内没有任何事件，请检查 --window-start/--window-end")
+
+    in_scope = {event["session_id"] for event in selected}
+    truncated = [
+        session_id for session_id in in_scope
+        if unplugs.get(session_id) is None or unplugs[session_id] > end
+    ]
+
+    info = {
+        "window_start_utc": utc(start),
+        "window_end_utc": utc(end),
+        "sim_start_utc": utc(sim_start),
+        "background_session_count": len(background),
+        "truncated_session_count": len(truncated),
+        "selected_event_count": len(selected),
+        "dropped_event_count": len(events) - len(selected),
+        "note": ("背景负载按各自接入时刻起跑；窗口结束时仍连接的会话被截断，"
+                 "不计入主指标分母"),
+    }
+    return selected, utc(sim_start), info
+
+
+def arrivals_in_window(events: list[dict[str, Any]], *,
+                       window_start: str, window_end: str,
+                       sim_start: str) -> list[str]:
+    """窗口内到达的会话＝本窗口的主指标队列（第18章"冻结队列"的默认口径）。"""
+    start = parse_time(window_start)
+    end = parse_time(window_end)
+    origin = parse_time(sim_start)
+    sessions = set()
+    for event in events:
+        if event["event_type"] != "PLUGIN":
+            continue
+        moment = parse_time(event["effective_at"])
+        if moment < origin or moment > end:
+            continue
+        if moment >= start:
+            sessions.add(event["session_id"])
+    return sorted(sessions)
+
+
+def plan_window(events: list[dict[str, Any]], window_start: str, window_end: str,
+               cohort_session_ids: list[str] | None = None
+               ) -> tuple[list[dict[str, Any]], str, str, list[str] | None, str, dict[str, Any]]:
+    """按第17章规划一次窗口运行，返回 (events, sim_start, run_end, cohort, 来源, info)。
+
+    三条规则：
+
+    1. **背景负载前移**：窗口开始时仍在充电的会话，从它们各自的接入时刻起跑，
+       否则会在窗口起点凭空消失、功率曲线突然塌一截；
+    2. **队列冻结**：主指标只统计"窗口内到达"的会话（或用 --cohort-file 显式冻结）；
+    3. **跑到队列全部拔枪**：run_end = max(window_end, 队列最后一辆车的拔枪时刻)。
+       只切到 window_end 会把还没拔枪的会话截掉，分母只剩已完成的车，满足率虚高。
+    """
+    plugins: dict[str, Any] = {}
+    unplugs: dict[str, Any] = {}
+    for event in events:
+        moment = parse_time(event["effective_at"])
+        if event["event_type"] == "PLUGIN":
+            plugins[event["session_id"]] = moment
+        elif event["event_type"] == "UNPLUG":
+            unplugs[event["session_id"]] = moment
+    if not plugins:
+        raise ValueError("事件流里没有任何 PLUGIN")
+
+    start = parse_time(window_start)
+    end = parse_time(window_end)
+    if end <= start:
+        raise ValueError("window_end 必须晚于 window_start")
+
+    background = [
+        session_id for session_id, connected_at in plugins.items()
+        if connected_at < start and unplugs.get(session_id, end) > start
+    ]
+    sim_start = min((plugins[session_id] for session_id in background), default=start)
+
+    if cohort_session_ids is not None:
+        cohort = [str(value) for value in cohort_session_ids]
+        source = "explicit"
+    else:
+        cohort = sorted(session_id for session_id, connected_at in plugins.items()
+                        if start <= connected_at < end)
+        source = "window_arrivals"
+    cohort = [session_id for session_id in cohort if session_id in plugins]
+
+    cohort_unplugs = [unplugs[session_id] for session_id in cohort
+                      if session_id in unplugs]
+    run_end = max([end, *cohort_unplugs]) if cohort_unplugs else end
+
+    selected = [event for event in events
+                if sim_start <= parse_time(event["effective_at"]) <= run_end]
+    if not selected:
+        raise ValueError("窗口内没有任何事件，请检查 --window-start/--window-end")
+
+    unfinished = [session_id for session_id in cohort
+                  if unplugs.get(session_id) is None or unplugs[session_id] > run_end]
+    info = {
+        "window_start_utc": utc(start),
+        "window_end_utc": utc(end),
+        "sim_start_utc": utc(sim_start),
+        "run_end_utc": utc(run_end),
+        "background_session_count": len(background),
+        "cohort_size": len(cohort),
+        "cohort_source": source,
+        "unfinished_cohort_count": len(unfinished),
+        "selected_event_count": len(selected),
+        "dropped_event_count": len(events) - len(selected),
+        "note": ("背景负载从各自接入时刻起跑；仿真到测试队列全部拔枪；"
+                 "主指标只统计冻结队列，一车一次"),
+    }
+    return selected, utc(sim_start), utc(run_end), cohort, source, info
+
+
 def run_real_once(strategy: str, *, events: list[dict[str, Any]],
                   model: Mapping[str, Any], run_id: str, output_root: Path,
                   source_sha256: Mapping[str, str],
@@ -210,21 +368,42 @@ def run_real_once(strategy: str, *, events: list[dict[str, Any]],
                   outage: tuple[str, str] | None = None,
                   stale_plan_probe: bool = False,
                   reference_peak_kw: float | None = None,
-                  energy_tolerance_kwh: float = 1e-5) -> dict[str, Any]:
-    """真实事件回放入口：同一套闭环，只是事件来自 data/processed/events.jsonl。"""
+                  window: tuple[str, str] | None = None,
+                  cohort_session_ids: list[str] | None = None,
+                  energy_tolerance_kwh: float = 1e-5
+                  ) -> dict[str, Any]:
+    """真实事件回放入口：同一套闭环，只是事件来自 data/processed/events.jsonl。
+
+    ``window=(start, end)`` 按天切片（见 :func:`plan_window`）；不给则跑整个事件流。
+    ``cohort_session_ids`` 显式冻结队列；不给则窗口内到达的会话即队列。
+    """
     if not events:
         raise ValueError("真实事件流为空，请先运行 src.data.normalize")
-    window_end = max((event["effective_at"] for event in events), key=parse_time)
+
+    if window is None:
+        selected = list(events)
+        window_info = None
+        run_end = max((event["effective_at"] for event in events), key=parse_time)
+        if cohort_session_ids is None:
+            cohort, cohort_source = None, "all_sessions"
+        else:
+            cohort, cohort_source = [str(v) for v in cohort_session_ids], "explicit"
+    else:
+        selected, _sim_start, run_end, cohort, cohort_source, window_info = plan_window(
+            events, window[0], window[1], cohort_session_ids)
+
     return _execute(
-        strategy, events=events, model=dict(model), run_id=run_id,
+        strategy, events=selected, model=dict(model), run_id=run_id,
         output_root=output_root, data_mode="real",
         scenario_description="Caltech真实充电会话回放（真实数据，不是人工验收样例）",
-        window_end=window_end, manual_case=None,
+        window_end=run_end, manual_case=None,
         normalizer_summary=None, audit_count=None,
         source_sha256=dict(source_sha256),
         reply_timeout_wall_seconds=reply_timeout_wall_seconds,
         outage=outage, stale_plan_probe=stale_plan_probe,
-        reference_peak_kw=reference_peak_kw, energy_tolerance_kwh=energy_tolerance_kwh)
+        reference_peak_kw=reference_peak_kw,
+        cohort_session_ids=cohort, cohort_source=cohort_source,
+        window_info=window_info, energy_tolerance_kwh=energy_tolerance_kwh)
 
 
 def _execute(strategy: str, *, events, model, run_id, output_root,
@@ -234,7 +413,8 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
              outage: tuple[str, str] | None = None,
              stale_plan_probe: bool = False,
              reference_peak_kw: float | None = None,
-             energy_tolerance_kwh: float = 1e-5) -> dict[str, Any]:
+             cohort_session_ids=None, cohort_source="all_sessions",
+             window_info=None, energy_tolerance_kwh: float = 1e-5) -> dict[str, Any]:
     """两种入口共用的闭环主体（可含断云区间），写出全部产物并返回 summary。"""
     from src.edge.engine import SimulationEngine
 
@@ -391,6 +571,7 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
         solver_records=solver_records,
         reference_peak_kw=reference_peak_kw,
         energy_tolerance_kwh=energy_tolerance_kwh,
+        cohort_session_ids=cohort_session_ids,
     )
 
     scenario = {
@@ -416,6 +597,11 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
         "audit_record_count": audit_count,
         "cycles": cycles,
         "scenario": scenario,
+        "window": window_info,
+        "cohort": {
+            "source": cohort_source,
+            "size": None if cohort_session_ids is None else len(cohort_session_ids),
+        },
         "metrics": metrics,
         "invariants": invariants,
         "sessions": engine.completed_sessions(),
@@ -445,6 +631,9 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
 
     # 第18章"每个run的记录包"：指标、候选队列、软件版本、逐段遥测与功率曲线。
     all_sessions, eligible_sessions = _cohort(events)
+    if cohort_session_ids is not None:
+        allowed = {str(value) for value in cohort_session_ids}
+        eligible_sessions = [sid for sid in eligible_sessions if sid in allowed]
     trace = engine.trace()
     extra = {
         "metrics.json": json.dumps(metrics, ensure_ascii=False, indent=2, sort_keys=True),
@@ -458,6 +647,8 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
             "excluded_session_ids": sorted(set(all_sessions) - set(eligible_sessions)),
             "eligible_count": len(eligible_sessions),
             "excluded_count": len(set(all_sessions) - set(eligible_sessions)),
+            "cohort_source": cohort_source,
+            "window": window_info,
         }, ensure_ascii=False, indent=2, sort_keys=True),
         "software_versions.txt": _software_versions(),
         "telemetry.csv": _telemetry_csv(trace),
@@ -719,6 +910,12 @@ def main(argv: list[str] | None = None) -> None:
                         help="人工用例文件名；B的两车手算用 two_cars_case.json")
     parser.add_argument("--data-mode", choices=("fixture", "real"), default="fixture",
                         help="fixture=人工三车；real=真实事件（默认读 data/processed/events.jsonl）")
+    parser.add_argument("--window-start", default=None,
+                        help="评测窗口起点（UTC ISO，例如 2019-05-02T00:00:00Z）；真实模式按天切片用")
+    parser.add_argument("--window-end", default=None,
+                        help="评测窗口终点（UTC ISO）")
+    parser.add_argument("--cohort-file", type=Path, default=None,
+                        help='冻结队列清单 JSON（{"session_ids": [...]} 或裸列表）')
     parser.add_argument("--events", type=Path, default=None,
                         help="真实事件文件，默认取统一配置的 paths.processed_events")
     parser.add_argument("--config", type=Path, default=None,
@@ -773,6 +970,21 @@ def main(argv: list[str] | None = None) -> None:
                        "efficiency", "enforce_site_cap")}
         if "manual" in strategies:
             parser.error("manual策略只适用于人工三车用例")
+        if (args.window_start is None) != (args.window_end is None):
+            parser.error("--window-start 与 --window-end 必须同时给出")
+        if args.window_start is not None:
+            if parse_time(args.window_start) >= parse_time(args.window_end):
+                parser.error("--window-end 必须晚于 --window-start")
+        if args.cohort_file is not None:
+            payload = json.loads(args.cohort_file.read_text(encoding="utf-8"))
+            cohort_ids = (payload.get("session_ids")
+                          if isinstance(payload, dict) else payload)
+            if not isinstance(cohort_ids, list) or not cohort_ids:
+                parser.error("--cohort-file 必须提供非空的 session_id 列表")
+        else:
+            cohort_ids = None
+        real_window = ((args.window_start, args.window_end)
+                       if args.window_start is not None else None)
         manifest_path = Path(config["paths"]["manifest"])
         real_sha = {
             "events.jsonl": _sha256(events_path),
@@ -790,6 +1002,10 @@ def main(argv: list[str] | None = None) -> None:
     reference_peak = None
     for capacity, strategy in jobs:
         suffix = strategy
+        if args.data_mode == "real" and args.window_start:
+            # 用"月日时分"区分，避免同一天的多个窗口互相覆盖
+            stamp = args.window_start[5:16].replace("-", "").replace(":", "")
+            suffix += "_w" + stamp
         if capacity is not None:
             suffix += f"_cap{capacity:g}"
         if outage is not None:
@@ -804,7 +1020,8 @@ def main(argv: list[str] | None = None) -> None:
                 strategy, events=real_events, model=model_for_run, run_id=run_id,
                 output_root=args.output, source_sha256=real_sha,
                 outage=outage, stale_plan_probe=args.stale_plan_probe,
-                reference_peak_kw=reference_peak)
+                reference_peak_kw=reference_peak,
+                window=real_window, cohort_session_ids=cohort_ids)
         else:
             summary = run_once(
                 strategy, case=case, raw=raw, run_id=run_id,
