@@ -1,0 +1,44 @@
+[
+  {
+    "sessionID": "fixture_A",
+    "stationID": "P1",
+    "connectionTime": "2019-05-01T09:00:00Z",
+    "disconnectTime": "2019-05-01T09:30:00Z",
+    "timezone": "America/Los_Angeles",
+    "userInputs": [
+      {
+        "modifiedAt": "2019-05-01T09:00:00Z",
+        "kWhRequested": 2.0,
+        "requestedDeparture": "2019-05-01T09:30:00Z"
+      }
+    ]
+  },
+  {
+    "sessionID": "fixture_B",
+    "stationID": "P2",
+    "connectionTime": "2019-05-01T09:00:00Z",
+    "disconnectTime": "2019-05-01T11:00:00Z",
+    "timezone": "America/Los_Angeles",
+    "userInputs": [
+      {
+        "modifiedAt": "2019-05-01T09:00:00Z",
+        "kWhRequested": 4.0,
+        "requestedDeparture": "2019-05-01T11:00:00Z"
+      }
+    ]
+  },
+  {
+    "sessionID": "fixture_C",
+    "stationID": "P3",
+    "connectionTime": "2019-05-01T09:10:00Z",
+    "disconnectTime": "2019-05-01T10:00:00Z",
+    "timezone": "America/Los_Angeles",
+    "userInputs": [
+      {
+        "modifiedAt": "2019-05-01T09:10:00Z",
+        "kWhRequested": 1.0,
+        "requestedDeparture": "2019-05-01T10:00:00Z"
+      }
+    ]
+  }
+]

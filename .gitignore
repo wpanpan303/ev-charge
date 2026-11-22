@@ -1,0 +1,35 @@
+# 本机凭据与 Python 环境
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 数据、运行轨迹和数据库不直接提交；保留说明文件
+data/raw/*
+!data/raw/README.md
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/README.md
+!data/processed/.gitkeep
+data/*.sqlite*
+data/*.db
+runs/*
+!runs/README.md
+!runs/.gitkeep
+*.log
+
+# 编辑器与系统临时文件
+.idea/
+.vscode/
+~$*
+Thumbs.db
+.DS_Store
+
+# 项目本地二进制与下载缓存
+tools/*
+!tools/README.md

@@ -1,0 +1,16 @@
+# 初始未固定版本的依赖说明；本机已安装验证。
+# 复现本机环境请使用已生成的 requirements-lock.txt。
+fastapi
+uvicorn
+streamlit
+plotly
+pandas
+numpy
+cvxpy
+paho-mqtt
+pydantic
+python-dotenv
+requests
+PyYAML
+tzdata
+pytest

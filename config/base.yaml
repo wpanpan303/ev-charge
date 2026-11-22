@@ -1,0 +1,57 @@
+# 三人共用的默认配置。功率单位 kW，电量单位 kWh，时间间隔单位秒。
+# 7 kW 和 60 kW 是方案中的仿真假设，不是 Caltech 实测参数。
+data_config: config/data.yaml
+site_id: caltech
+data_mode: real
+timestamp_timezone: UTC
+site_timezone: America/Los_Angeles
+control_period_seconds: 300
+max_vehicle_power_kw: 7.0
+capacity_kw: 60.0
+efficiency: 1.0
+strategy: rolling_lp
+solver: CLARABEL
+energy_tolerance_kwh: 0.1
+power_tolerance_kw: 0.000001
+reply_timeout_wall_seconds: 2.0
+seed: 20261110
+enforce_site_cap: true
+
+mqtt:
+  host: 127.0.0.1
+  port: 1884
+  keepalive_seconds: 60
+  telemetry_qos: 0
+  command_qos: 1
+  command_retain: false
+  topics:
+    telemetry: ev/site/telemetry
+    command: ev/site/command
+    ack: ev/site/ack
+    heartbeat: ev/site/heartbeat
+
+api:
+  host: 127.0.0.1
+  port: 8000
+
+dashboard:
+  host: 127.0.0.1
+  port: 8501
+  refresh_wall_seconds: 1.0
+
+# 所有相对路径均以 ev-charge 根目录解析，不依赖终端当前目录。
+paths:
+  raw_data: data/raw/acn_caltech_raw.json
+  processed_events: data/processed/events.jsonl
+  audit_csv: data/processed/audit.csv
+  manifest: data/raw/manifest.json
+  selection: data/processed/selection.json
+  historical_sessions: data/processed/history.jsonl
+  audit_summary: data/processed/audit_summary.json
+  audit_report: data/processed/audit_report.md
+  database: data/runtime.sqlite3
+  runs_dir: runs
+  edge_log_dir: runs/edge_logs
+  mosquitto_dir: tools/mosquitto
+
+# 数据查询与清洗参数由data_config指向的文件提供，不在此处重复保存。

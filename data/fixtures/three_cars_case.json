@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "data_mode": "fixture",
+  "description": "人工三车设备验收，非真实数据或算法性能实验",
+  "sessions_file": "three_cars.json",
+  "model": {
+    "capacity_kw": 6.0,
+    "max_vehicle_power_kw": 6.0,
+    "control_period_seconds": 300,
+    "efficiency": 1.0
+  },
+  "manual_schedule": [
+    {"from_sim": "2019-05-01T09:00:00Z", "power_kw": {"fixture_A": 4.0, "fixture_B": 2.0, "fixture_C": 0.0}},
+    {"from_sim": "2019-05-01T09:30:00Z", "power_kw": {"fixture_B": 0.0, "fixture_C": 6.0}},
+    {"from_sim": "2019-05-01T09:40:00Z", "power_kw": {"fixture_B": 6.0, "fixture_C": 0.0}}
+  ],
+  "expected": {
+    "delivered_energy_kwh": {"fixture_A": 2.0, "fixture_B": 4.0, "fixture_C": 1.0},
+    "completion_time_utc": {"fixture_A": "2019-05-01T09:30:00Z", "fixture_B": "2019-05-01T10:10:00Z", "fixture_C": "2019-05-01T09:40:00Z"},
+    "total_delivered_energy_kwh": 7.0,
+    "peak_power_kw": 6.0,
+    "last_unplug_utc": "2019-05-01T11:00:00Z"
+  }
+}
