@@ -9,10 +9,11 @@ import logging
 import math
 from pathlib import Path
 from time import monotonic
+from typing import Annotated
 from uuid import uuid4
 
 import cvxpy as cp
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
 
 from src.cloud.messages import Ack, Control, ControlAck, ControlRequest, Event, Execution, Heartbeat, ID, Session
@@ -56,25 +57,30 @@ class Cloud:
             self.schedule = None
         self.store = Store(config["paths"]["database"])
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="cloud-sqlite")
-        self.last_heartbeat = float("-inf")
-        self.edge_run_known = False
-        self.edge_run_id = None
+        self.edge_heartbeat = (float("-inf"), False, None)
         self.bus = Bus(config, {"telemetry": 1, "ack": 1, "heartbeat": 0, "control_ack": 1}, self.receive)
 
     async def call(self, fn, *args):
         return await asyncio.get_running_loop().run_in_executor(self.worker, fn, *args)
 
+    async def read(self, fn):
+        def read_snapshot():
+            with self.store.reader() as store:
+                return fn(store)
+        return await asyncio.to_thread(read_snapshot)
+
     def receive(self, topic, payload):
-        self.worker.submit(self.handle, topic, payload)
+        if topic == "heartbeat":
+            self.handle(topic, payload)
+        else:
+            self.worker.submit(self.handle, topic, payload)
 
     def handle(self, topic, payload):
         try:
             if topic == "heartbeat":
                 heartbeat = Heartbeat.model_validate(payload)
                 if heartbeat.role == "edge":
-                    self.last_heartbeat = monotonic()
-                    self.edge_run_known = "run_id" in payload
-                    self.edge_run_id = heartbeat.run_id
+                    self.edge_heartbeat = (monotonic(), "run_id" in payload, heartbeat.run_id)
                 return
             if topic == "control_ack":
                 self.store.confirm(ControlAck.model_validate(payload).model_dump())
@@ -147,20 +153,23 @@ class Cloud:
         if saved is not None:
             self.bus.publish("command", saved, qos=self.config["mqtt"]["command_qos"])
 
-    def state(self, run_id):
-        run_id = run_id or self.edge_run_id or self.store.latest_run()
-        snapshot = self.store.latest(run_id, "snapshot")
-        report = self.store.latest(run_id, "execution")
-        event = self.store.latest(run_id, "event")
-        status = next((record["event_type"] for record in reversed(self.store.read(run_id, "event"))
-                       if record["event_type"] in {"started", "paused", "resumed", "finished"}), None)
+    def edge_online(self):
         stale_after = max(5.0, 2 * self.config["reply_timeout_wall_seconds"])
-        online = self.bus.ready and monotonic() - self.last_heartbeat < stale_after
-        return {"run_id": run_id, "data_mode": self.store.run(run_id) or self.mode,
-                "edge_online": online, "stale": not online, "status": status,
-                "edge_run_known": self.edge_run_known, "edge_run_id": self.edge_run_id,
+        return self.bus.ready and monotonic() - self.edge_heartbeat[0] < stale_after
+
+    def state(self, run_id, *, store=None):
+        store = self.store if store is None else store
+        _, edge_run_known, edge_run_id = self.edge_heartbeat
+        run_id = run_id or edge_run_id or store.latest_run()
+        snapshot = store.latest(run_id, "snapshot")
+        report = store.latest(run_id, "execution")
+        event = store.latest(run_id, "event")
+        online = self.edge_online()
+        return {"run_id": run_id, "data_mode": store.run(run_id) or self.mode,
+                "edge_online": online, "stale": not online, "status": store.run_status(run_id),
+                "edge_run_known": edge_run_known, "edge_run_id": edge_run_id,
                 "mode": event["mode"] if event else None, "snapshot": snapshot, "execution": report,
-                "journal_through_seq": self.store.progress(run_id)}
+                "journal_through_seq": store.progress(run_id)}
 
     def request(self, action, request):
         if action != "start" and request.run_id is None:
@@ -179,13 +188,14 @@ class Cloud:
             raise ConnectionError("Broker is unavailable")
         return {"request_id": request.request_id, "run_id": run_id, "status": "pending"}
 
-    def records(self, run_id):
-        mode = self.store.run(run_id)
+    def records(self, run_id, *, store=None, kinds=RECORDS):
+        store = self.store if store is None else store
+        mode = store.run(run_id)
         if mode is None:
             raise LookupError(run_id)
-        records = {kind: self.store.read(run_id, kind) for kind in RECORDS}
-        records["_journal"] = self.store.journal_status(run_id)
-        records["_provenance"] = self.store.latest(run_id, "provenance") or {}
+        records = {kind: store.read(run_id, kind) for kind in kinds}
+        records["_journal"] = store.journal_status(run_id)
+        records["_provenance"] = store.latest(run_id, "provenance") or {}
         return mode, records
 
 
@@ -250,8 +260,7 @@ def create_app(config=None, *, fixture=False):
     @app.get("/health")
     async def health():
         cloud = app.state.cloud
-        state = await cloud.call(cloud.state, None)
-        return {"broker": cloud.bus.ready, "edge": state["edge_online"], "database": True,
+        return {"broker": cloud.bus.ready, "edge": cloud.edge_online(), "database": True,
                 "solver": cloud.config["solver"], "solver_available": cloud.config["solver"] in cp.installed_solvers(),
                 "strategy": cloud.strategy, "strategy_available": cloud.schedule is not None,
                 "strategy_error": cloud.strategy_error, "data_mode": cloud.mode,
@@ -260,24 +269,30 @@ def create_app(config=None, *, fixture=False):
     @app.get("/state")
     async def state(run_id: ID | None = None):
         cloud = app.state.cloud
-        return await cloud.call(cloud.state, run_id)
+        return await cloud.read(lambda store: cloud.state(run_id, store=store))
 
     @app.get("/series")
-    async def series(run_id: ID):
+    async def series(run_id: ID, compact: bool = False):
         cloud = app.state.cloud
-        return await cloud.call(cloud.store.read, run_id, "execution")
+        if compact:
+            return await cloud.read(lambda store: store.power_series(run_id))
+        return await cloud.read(lambda store: store.read(run_id, "execution"))
 
     @app.get("/events")
-    async def events(run_id: ID):
+    async def events(run_id: ID, limit: Annotated[int | None, Query(ge=1, le=1000)] = None):
         cloud = app.state.cloud
-        _, data = await fetch_records(cloud, run_id)
-        return {"events": data["event"], "acks": data["ack"], "commands": data["command"]}
+        def logs(store):
+            if store.run(run_id) is None:
+                raise HTTPException(404, "Unknown run")
+            return {field: store.read(run_id, kind, limit=limit)
+                    for field, kind in (("events", "event"), ("acks", "ack"), ("commands", "command"))}
+        return await cloud.read(logs)
 
     @app.get("/metrics")
     async def metrics(run_id: ID):
         cloud = app.state.cloud
-        mode, data = await fetch_records(cloud, run_id)
-        return runtime_metrics(mode, data, cloud.config["energy_tolerance_kwh"])
+        mode, data = await fetch_records(cloud, run_id, kinds=("snapshot", "execution", "session", "solver", "ack"))
+        return await asyncio.to_thread(runtime_metrics, mode, data, cloud.config["energy_tolerance_kwh"])
 
     @app.get("/batch/latest")
     async def batch():
@@ -350,9 +365,9 @@ def create_app(config=None, *, fixture=False):
     return app
 
 
-async def fetch_records(cloud, run_id):
+async def fetch_records(cloud, run_id, *, kinds=RECORDS):
     try:
-        return await cloud.call(cloud.records, run_id)
+        return await cloud.read(lambda store: cloud.records(run_id, store=store, kinds=kinds))
     except LookupError as exc:
         raise HTTPException(404, "Unknown run") from exc
 

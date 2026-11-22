@@ -2,6 +2,7 @@
 import math
 import sys
 from dataclasses import dataclass, replace
+from time import monotonic
 from uuid import uuid4
 
 import requests
@@ -39,6 +40,15 @@ def render_page():
     def send(path, label, run_id=None, **options):
         st.session_state.pending = (path, label, {"run_id": run_id, "request_id": uuid4().hex, **options})
         st.session_state.result = None
+        st.session_state.control_feedback_path = path
+        st.session_state.control_sent_on_click = True
+        poll_control()
+
+    def submit_capacity(run_id, input_key):
+        send("/site/capacity", "调整容量", run_id, capacity_kw=st.session_state[input_key])
+
+    def submit_outage(run_id, input_key):
+        send("/site/cloud-link", "注入断云", run_id, duration_sim_seconds=st.session_state[input_key])
 
     def cancel_wait():
         st.session_state.pending = None
@@ -54,12 +64,25 @@ def render_page():
                 return
             response.raise_for_status()
             result = response.json()
-            st.session_state.result = (result["accepted"], f"{label} · {result['reason']}")
+            message = f"{label} · {result['reason']}"
+            if result["accepted"]:
+                if path == "/site/capacity":
+                    message = f"边缘已将站点容量调整为 {body['capacity_kw']:g} kW。"
+                elif path == "/site/cloud-link":
+                    message = f"边缘已确认断云，持续 {body['duration_sim_seconds']} 仿真秒。"
+            st.session_state.result = (result["accepted"], message)
         except (requests.ConnectionError, requests.Timeout):
             return
         except requests.RequestException as exc:
             st.session_state.result = (False, f"{label} · {exc}")
         st.session_state.pending = None
+
+    def show_control_feedback():
+        if pending := st.session_state.get("pending"):
+            st.info(f"等待边缘确认 · {pending[1]}")
+            st.button("停止等待", on_click=cancel_wait)
+        if result := st.session_state.get("result"):
+            (st.success if result[0] else st.error)(result[1])
 
     def show_batch_comparison(data_mode, latest):
         with st.expander("电量满足率 · 策略对比", expanded=True):
@@ -91,38 +114,57 @@ def render_page():
             health = get("/health")
             state = get("/state")
             state.pop("journal_through_seq", None)
-            run_id = state["run_id"]
-            series = get("/series", run_id=run_id) if run_id else []
-            logs = get("/events", run_id=run_id) if run_id else {}
         except requests.RequestException:
-            if previous is not None:
-                return replace(previous, metrics={}, batch=None, api_down=True)
-            return DashboardData(None, {}, [], {}, {}, None, api_down=True)
+            failures = st.session_state.get("dashboard_status_failures", 0) + 1
+            st.session_state.dashboard_status_failures = failures
+            if previous is None or previous.state is None:
+                return DashboardData(None, {}, [], {}, {}, None, api_down=True)
+            if failures < 2:
+                return previous
+            return replace(previous, metrics={}, api_down=True)
+        st.session_state.dashboard_status_failures = 0
 
+        run_id = state["run_id"]
+        same_run = previous is not None and previous.state is not None and previous.state["run_id"] == run_id
+        series = previous.series if same_run else []
+        logs = previous.logs if same_run else {}
         metrics = {}
         if run_id:
+            try:
+                series = get("/series", run_id=run_id, compact="true")
+            except requests.RequestException:
+                pass
+            try:
+                logs = {key: rows[-25:] for key, rows in get("/events", run_id=run_id, limit=25).items()}
+            except requests.RequestException:
+                pass
             try:
                 metrics = get("/metrics", run_id=run_id)
             except requests.RequestException:
                 # 指标接口暂不可用时留空，不用功率积分或旧缓存补一个看似精确的值。
                 pass
-        try:
-            batch = get("/batch/latest")
-        except requests.RequestException:
-            batch = None
-        return DashboardData(state, health, series, {key: rows[-25:] for key, rows in logs.items()}, metrics, batch)
+        same_mode = previous is not None and previous.state is not None and previous.state.get("data_mode") == state.get("data_mode")
+        batch = previous.batch if same_mode else None
+        if not same_mode or monotonic() >= st.session_state.get("dashboard_batch_due", 0):
+            try:
+                batch = get("/batch/latest")
+            except requests.RequestException:
+                pass
+            st.session_state.dashboard_batch_due = monotonic() + 5
+        return DashboardData(state, health, series, logs, metrics, batch)
 
     @st.fragment(run_every=config["dashboard"]["refresh_wall_seconds"])
     def refresh_dashboard():
         # The timer owns no visible elements, so unchanged polls leave the page in place.
+        sent_on_click = st.session_state.pop("control_sent_on_click", False)
         if st.session_state.pop("dashboard_repaint_pending", False):
             return
         previous = st.session_state.get("dashboard_data")
-        data = read_dashboard(previous)
         control_before = (st.session_state.get("pending"), st.session_state.get("result"))
-        if not data.api_down:
+        if not sent_on_click and previous is not None and not previous.api_down:
             poll_control()
         control_after = (st.session_state.get("pending"), st.session_state.get("result"))
+        data = read_dashboard(previous)
         if data != previous or control_after != control_before:
             st.session_state.dashboard_data = data
             if previous is not None:
@@ -138,11 +180,10 @@ def render_page():
             return
         run_id = state["run_id"]
         pending = st.session_state.get("pending")
-        if pending:
-            st.info(f"等待边缘确认 · {pending[1]}")
-            st.button("停止等待", on_click=cancel_wait)
-        if result := st.session_state.get("result"):
-            (st.success if result[0] else st.error)(result[1])
+        config_feedback = st.session_state.get("control_feedback_path") in {"/site/capacity", "/site/cloud-link"}
+        with st.container():
+            if not config_feedback:
+                show_control_feedback()
         if not state["edge_online"]:
             st.warning("边缘心跳中断，当前数据可能陈旧。")
 
@@ -198,18 +239,23 @@ def render_page():
                 show_batch_comparison(data_mode, data.batch)
             return
         capacity = report.get("capacity_kw", snapshot.get("capacity_kw", 0))
-        with st.expander("运行配置"):
+        with st.container(border=True, key="run_configuration"):
+            st.subheader("运行配置")
             left, right = st.columns(2)
+            capacity_key = f"capacity_kw_{run_id}"
+            duration_key = f"outage_duration_{run_id}"
             with left.form("capacity"):
-                desired = st.number_input("容量 (kW)", min_value=0.0, value=float(capacity))
-                if st.form_submit_button("调整容量", disabled=disabled or not active):
-                    send("/site/capacity", "调容", run_id, capacity_kw=desired)
-                    st.rerun()
+                st.number_input("容量 (kW)", min_value=0.0, value=float(capacity), key=capacity_key)
+                st.form_submit_button("调整容量", disabled=disabled or not active,
+                                      on_click=submit_capacity, args=(run_id, capacity_key))
             with right.form("link"):
-                duration = st.number_input("模拟断云（仿真秒）", min_value=1, max_value=86400, value=600)
-                if st.form_submit_button("注入断云", disabled=disabled or not active):
-                    send("/site/cloud-link", "断云", run_id, duration_sim_seconds=duration)
-                    st.rerun()
+                st.number_input("模拟断云（仿真秒）", min_value=1, max_value=86400, value=600, key=duration_key)
+                st.form_submit_button("注入断云", disabled=disabled or not active,
+                                      on_click=submit_outage, args=(run_id, duration_key))
+            if config_feedback:
+                show_control_feedback()
+            if status == "paused":
+                st.caption("回放暂停时，断云时长在继续运行后按仿真时钟推进。")
 
         # 只用已发生报告分配本次run稳定的匿名标签，不在UI侧推算总电量。
         observed = {}

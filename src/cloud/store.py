@@ -1,4 +1,5 @@
 """Cloud-only SQLite store. A single worker owns its connection."""
+from contextlib import contextmanager
 from datetime import UTC, datetime
 import json
 from pathlib import Path
@@ -42,6 +43,16 @@ class Store:
     def close(self):
         self.db.close()
 
+    @contextmanager
+    def reader(self):
+        reader = Store(self.path)
+        reader.db = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            reader.db.execute("BEGIN")
+            yield reader
+        finally:
+            reader.close()
+
     def run(self, run_id):
         row = self.db.execute("SELECT data_mode FROM runs WHERE run_id=?", (run_id,)).fetchone()
         return row[0] if row else None
@@ -73,9 +84,35 @@ class Store:
         ).fetchone()
         return json.loads(row[0]) if row else None
 
-    def read(self, run_id, kind):
+    def read(self, run_id, kind, *, limit=None):
+        if limit is not None:
+            recent = self.db.execute(
+                "SELECT payload FROM records WHERE run_id=? AND kind=? ORDER BY seq DESC, identity DESC LIMIT ?",
+                (run_id, kind, limit),
+            ).fetchall()
+            return [json.loads(row[0]) for row in reversed(recent)]
         return [json.loads(row[0]) for row in self.db.execute(
             "SELECT payload FROM records WHERE run_id=? AND kind=? ORDER BY seq, identity", (run_id, kind)
+        )]
+
+    def run_status(self, run_id):
+        row = self.db.execute(
+            """SELECT json_extract(payload, '$.event_type') AS event_type
+               FROM records WHERE run_id=? AND kind='event'
+               AND event_type IN ('started', 'paused', 'resumed', 'finished')
+               ORDER BY seq DESC LIMIT 1""", (run_id,),
+        ).fetchone()
+        return row[0] if row else None
+
+    def power_series(self, run_id):
+        return [json.loads(row[0]) for row in self.db.execute(
+            """SELECT json_object('run_id', run_id, 'execution_seq', seq,
+                        'sim_time_utc', json_extract(payload, '$.sim_time_utc'),
+                        'site_power_kw', json_extract(payload, '$.site_power_kw'),
+                        'capacity_kw', json_extract(payload, '$.capacity_kw'),
+                        'vehicles', json((SELECT json_group_array(json_object('session_id', json_extract(value, '$.session_id')))
+                                          FROM json_each(payload, '$.vehicles'))))
+               FROM records WHERE run_id=? AND kind='execution' ORDER BY seq, identity""", (run_id,),
         )]
 
     def command(self, run_id, snapshot_seq):
