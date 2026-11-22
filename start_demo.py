@@ -31,6 +31,8 @@ def _stop_owned(process):
 
 def start_python(arguments, *, env=None, **options):
     child_env = dict(os.environ if env is None else env)
+    child_env.setdefault("OPENBLAS_NUM_THREADS", "1")
+    child_env.setdefault("OMP_NUM_THREADS", "1")
     executable = sys.executable
     if os.name == "nt" and sys.prefix != sys.base_prefix:
         # 避开Windows venv重定向器，使句柄直接对应实际Python进程。
@@ -100,7 +102,7 @@ def _wait_health(config, mode, workers):
     raise RuntimeError(f"云端/设备未在35秒内就绪：{last}。请查看本次启动日志。")
 
 
-def _preflight(config, mode):
+def _preflight(config, mode, *, broker_running=False):
     try:
         for module in ("paho.mqtt.client", "cvxpy", "fastapi", "uvicorn", "streamlit"):
             importlib.import_module(module)
@@ -111,7 +113,7 @@ def _preflight(config, mode):
     if config["solver"] not in cp.installed_solvers():
         raise RuntimeError(f"求解器{config['solver']}未安装，请先完成第6章求解器自检。")
     from src.common.broker import resolve_mosquitto
-    executable = resolve_mosquitto(config)
+    executable = None if broker_running else resolve_mosquitto(config)
     if mode == "real":
         if config["data_mode"] != "real":
             raise RuntimeError("真实模式要求config/base.yaml中的data_mode为real；不会使用人工数据替代。")
@@ -189,20 +191,27 @@ def main(argv=None):
         mode = _choose_mode() if args.choose_mode else (args.mode or "real")
         print("当前模式：" + ("真实历史会话（real）；不会自动替换人工数据。" if mode == "real" else
                            "人工三车验收（fixture）；不生成真实站点实验结论。"), flush=True)
+        os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+        os.environ.setdefault("OMP_NUM_THREADS", "1")
         from src.common.config import load_config
         from src.common.broker import write_broker_config
         config = load_config()
-        for section, label in (("mqtt", "MQTT"), ("api", "API"), ("dashboard", "看板")):
+        mqtt = config["mqtt"]
+        broker_running = _listening(mqtt["host"], mqtt["port"])
+        if not broker_running:
+            _available(mqtt["host"], mqtt["port"], "MQTT")
+        for section, label in (("api", "API"), ("dashboard", "看板")):
             _available(config[section]["host"], config[section]["port"], label)
         if mode == "real":
             from src.data.prepare import prepare_real_data
             ready = prepare_real_data(config, prompt_token=True)
             print(f"真实数据就绪：{ready['sessions']}个会话，{ready['event_count']}条事件。", flush=True)
-        executable, _ = _preflight(config, mode)
+        executable, _ = _preflight(config, mode, broker_running=broker_running)
         run_name = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + f"-{mode}-{os.getpid()}"
         folder = config["paths"]["runs_dir"] / "demo_start" / run_name
         folder.mkdir(parents=True, exist_ok=False)
         environment = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        environment.pop("ACN_TOKEN", None)
         database = config["paths"]["database"] if mode == "real" else config["paths"]["runs_dir"] / "c-fixture.sqlite3"
         environment["EV_DB_PATH"] = str(database)
 
@@ -218,10 +227,12 @@ def main(argv=None):
             workers.append((label, process, log))
             print(f"已启动{label}，日志：{log.name}", flush=True)
 
-        runtime = write_broker_config(config)
-        launch("本机MQTT代理", [str(executable), "-c", str(runtime), "-v"])
-        mqtt = config["mqtt"]
-        _wait_port(mqtt["host"], mqtt["port"], workers, "MQTT代理")
+        if broker_running:
+            print(f"使用已有的本机 MQTT 监听 {mqtt['host']}:{mqtt['port']}，由云端健康检查确认连接。", flush=True)
+        else:
+            runtime = write_broker_config(config, folder / "mosquitto-runtime.conf")
+            launch("本机MQTT代理", [str(executable), "-c", str(runtime), "-v"])
+            _wait_port(mqtt["host"], mqtt["port"], workers, "MQTT代理")
         cloud = ["-m", "src.cloud.main"] + (["--fixture"] if mode == "fixture" else [])
         edge = ["-m", "src.edge.real_peer", "--real"] if mode == "real" else ["-m", "src.edge.c_fixture"]
         edge += ["--step-wall", str(args.step_wall)]

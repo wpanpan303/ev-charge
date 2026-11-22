@@ -116,10 +116,12 @@ def bar_chart_svg(groups: Sequence[str],
 def step_line_svg(points: Iterable[tuple[float, float]], *,
                   title: str, subtitle: str | None = None,
                   capacity_kw: float | None = None,
+                  capacity_points: Iterable[tuple[float, float]] = (),
                   x_label: str = "仿真时间 (h)", y_label: str = "kW",
                   width: int = 820, height: int = 380) -> str:
     """站点功率阶梯图：``points`` 是 (起始小时, 功率kW)，按时间升序。"""
     points = [(float(x), float(y)) for x, y in points]
+    capacity_points = [(float(x), float(y)) for x, y in capacity_points]
     if not points:
         return "\n".join(_frame(width, height, title, subtitle)
                          + [_text(24, 90, "无数据", fill="#a0aec0"), "</g>", "</svg>"])
@@ -128,8 +130,8 @@ def step_line_svg(points: Iterable[tuple[float, float]], *,
     plot_w = width - left - right
     plot_h = height - top - bottom
 
-    x_max = max(x for x, _ in points) or 1.0
-    y_peak = max([y for _, y in points] + ([capacity_kw] if capacity_kw else [0.0]))
+    x_max = max(x for x, _ in points + capacity_points) or 1.0
+    y_peak = max([y for _, y in points + capacity_points] + ([capacity_kw] if capacity_kw is not None else [0.0]))
     y_max = max(y_peak * 1.15, 1e-9)
 
     def sx(x: float) -> float:
@@ -152,16 +154,22 @@ def step_line_svg(points: Iterable[tuple[float, float]], *,
         parts.append(_text(sx(value), top + plot_h + 20, f"{value:.1f}",
                            anchor="middle", fill="#718096"))
 
-    # 阶梯折线：每段的水平线 + 跳变竖线
-    path = []
-    for index, (x, y) in enumerate(points):
-        path.append(f"M {sx(x):.1f} {sy(y):.1f}" if index == 0
-                    else f"L {sx(x):.1f} {sy(y):.1f}")
-        path.append(f"L {sx(x + _segment_width(points, index, x_max)):.1f} {sy(y):.1f}")
-    parts.append(f'<path d="{" ".join(path)}" fill="none" stroke="#2b6cb0" '
+    def step_path(series):
+        path = []
+        for index, (x, y) in enumerate(series):
+            path.append(f"{'M' if index == 0 else 'L'} {sx(x):.1f} {sy(y):.1f}")
+            path.append(f"L {sx(x + _segment_width(series, index, x_max)):.1f} {sy(y):.1f}")
+        return " ".join(path)
+
+    parts.append(f'<path d="{step_path(points)}" fill="none" stroke="#2b6cb0" '
                  f'stroke-width="2"/>')
 
-    if capacity_kw:
+    if capacity_points:
+        parts.append(f'<path d="{step_path(capacity_points)}" fill="none" stroke="#c53030" '
+                     f'stroke-width="2" stroke-dasharray="6 4"/>')
+        parts.append(_text(left + plot_w - 4, top - 10, "站点容量（虚线）",
+                           anchor="end", fill="#c53030"))
+    elif capacity_kw is not None:
         y = sy(capacity_kw)
         parts.append(f'<line x1="{left}" y1="{y:.1f}" x2="{left + plot_w}" y2="{y:.1f}" '
                      f'stroke="#c53030" stroke-width="2" stroke-dasharray="6 4"/>')

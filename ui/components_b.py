@@ -203,8 +203,5 @@ def render_comparison_chart(rows: Sequence[Mapping[str, Any]], *,
         import streamlit as st
 
     svg = comparison_svg(rows, value_key=value_key)
-    # SVG 直接内嵌，不依赖 plotly/kaleido，也不额外引依赖
-    st.markdown(
-        f'<div style="width:100%;overflow-x:auto">{svg}</div>',
-        unsafe_allow_html=True)
+    st.image(svg, width="stretch")
     return svg

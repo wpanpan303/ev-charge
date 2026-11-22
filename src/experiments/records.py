@@ -3,6 +3,7 @@ import csv
 import hashlib
 import io
 import json
+from math import fsum
 import platform
 import subprocess
 from importlib.metadata import version
@@ -10,20 +11,32 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile
 
-import plotly.graph_objects as go
 import yaml
 
 from src.common.schemas import utc_time
+from src.experiments.figures import step_line_svg
 
 
-def power_figure(rows):
-    figure = go.Figure()
-    points = sorted(rows, key=lambda row: (utc_time(row["sim_time_utc"]), row["execution_seq"]))
-    times = [row["sim_time_utc"] for row in points]
-    for key, label in (("site_power_kw", "实际功率"), ("capacity_kw", "容量")):
-        figure.add_scatter(x=times, y=[row[key] for row in points], name=label, line_shape="hv")
-    figure.update_layout(xaxis_title="仿真时间 (UTC)", yaxis_title="功率 (kW)")
-    return figure
+def exported_power_svg(trace, reports, *, strategy, mode):
+    if trace:
+        origin = utc_time(trace[0]["start_sim"])
+        samples = [((utc_time(row["start_sim"]) - origin).total_seconds() / 3600,
+                    fsum(row["power_kw"].values()), row["capacity_kw"]) for row in trace]
+        end = (utc_time(trace[-1]["end_sim"]) - origin).total_seconds() / 3600
+        samples.append((end, samples[-1][1], samples[-1][2]))
+    elif reports:
+        ordered = sorted(reports, key=lambda row: (utc_time(row["sim_time_utc"]), row["execution_seq"]))
+        origin = utc_time(ordered[0]["sim_time_utc"])
+        samples = [((utc_time(row["sim_time_utc"]) - origin).total_seconds() / 3600,
+                    row["site_power_kw"], row["capacity_kw"]) for row in ordered]
+    else:
+        samples = []
+    capacities = {capacity for _, _, capacity in samples}
+    return step_line_svg(
+        [(hour, power) for hour, power, _ in samples], title="站点实际功率", subtitle=f"{mode} · {strategy}",
+        capacity_kw=next(iter(capacities)) if len(capacities) == 1 else None,
+        capacity_points=[(hour, capacity) for hour, _, capacity in samples] if len(capacities) > 1 else (),
+    )
 
 
 def make_bundle(config, run_id, mode, records, *, cohort=None, provenance=None, metrics=None):
@@ -69,6 +82,7 @@ def make_bundle(config, run_id, mode, records, *, cohort=None, provenance=None, 
     def jsonify(data):
         return json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
 
+    svg = exported_power_svg(records.get("trace", []), reports, strategy=public_config["strategy"], mode=mode)
     bundle = {
         "config.yaml": config_text, "manifest.json": jsonify(manifest), "cohort.json": jsonify(cohort),
         "telemetry.csv": output.getvalue(), "metrics.json": jsonify(metrics or {"status": "unavailable"}),
@@ -76,7 +90,8 @@ def make_bundle(config, run_id, mode, records, *, cohort=None, provenance=None, 
             [f"Python {platform.python_version()}"]
             + [f"{name}=={version(name)}" for name in ("fastapi", "paho-mqtt", "streamlit", "cvxpy", "plotly")]
         ) + "\n",
-        "figures/power.html": power_figure(reports).to_html(include_plotlyjs=True),
+        "figures/power.svg": svg,
+        "figures/power.html": "<!doctype html><meta charset='utf-8'><title>站点实际功率</title>" + svg,
     }
     for key, filename in {
         "snapshot": "snapshots.jsonl", "execution": "execution_reports.jsonl",

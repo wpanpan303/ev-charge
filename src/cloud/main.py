@@ -22,6 +22,7 @@ from src.cloud.store import Store
 from src.common.config import config_summary, load_config
 from src.common.schemas import PublicSnapshot, utc_time
 from src.experiments.records import archive, make_bundle
+from ui.components_b import load_metrics
 from src.experiments.online_metrics import formal_runtime_metrics
 
 logger = logging.getLogger(__name__)
@@ -285,6 +286,14 @@ def create_app(config=None, *, fixture=False):
             for path in sorted(cloud.config["paths"]["runs_dir"].glob("batch_*_summary.json"), reverse=True):
                 summary = json.loads(path.read_text(encoding="utf-8"))
                 if summary["data_mode"] == cloud.mode:
+                    for run in summary.get("runs", []):
+                        directory = (path.parent / run["run_id"]).resolve()
+                        if directory.parent != path.parent.resolve():
+                            continue
+                        try:
+                            run["metrics"] = load_metrics(directory)
+                        except FileNotFoundError:
+                            pass
                     return summary
             return {"data_mode": cloud.mode, "runs": []}
         return await asyncio.to_thread(read)

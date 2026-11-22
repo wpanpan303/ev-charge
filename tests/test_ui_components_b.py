@@ -103,7 +103,7 @@ class FakeStreamlit:
     def __init__(self):
         self.metrics_calls = []
         self.captions = []
-        self.markdowns = []
+        self.images = []
         self.infos = []
 
     def columns(self, count):
@@ -115,8 +115,8 @@ class FakeStreamlit:
     def caption(self, text):
         self.captions.append(text)
 
-    def markdown(self, text, unsafe_allow_html=False):
-        self.markdowns.append((text, unsafe_allow_html))
+    def image(self, image, *, width):
+        self.images.append((image, width))
 
     def info(self, text):
         self.infos.append(text)
@@ -133,13 +133,12 @@ def test_render_satisfaction_cards_uses_metric_widgets():
     assert fake.captions and "edf" in fake.captions[0]
 
 
-def test_render_comparison_chart_inlines_svg():
+def test_render_comparison_chart_displays_svg_image():
     fake = FakeStreamlit()
     svg = components_b.render_comparison_chart(comparison_rows(), st=fake)
 
     assert svg.startswith("<svg")
-    assert fake.markdowns and fake.markdowns[0][1] is True
-    assert "<svg" in fake.markdowns[0][0]
+    assert fake.images == [(svg, "stretch")]
 
 
 def test_load_metrics_reads_record_package(tmp_path):

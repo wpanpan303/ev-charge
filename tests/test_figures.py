@@ -47,6 +47,15 @@ def test_step_line_handles_empty_points():
     assert "无数据" in svg
 
 
+def test_step_line_can_show_changes_to_station_capacity():
+    svg = step_line_svg([(0.0, 4.0), (0.5, 2.0)], title="调容",
+                        capacity_points=[(0.0, 6.0), (0.5, 2.0)])
+
+    assert "站点容量（虚线）" in svg
+    assert len(re.findall(r"<path", svg)) == 2
+    assert "stroke-dasharray" in svg
+
+
 def test_labels_are_html_escaped():
     svg = step_line_svg([(0.0, 1.0)], title="<script>alert(1)</script>")
     assert "<script>" not in svg
