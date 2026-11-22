@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping
 
-from src.algorithms.adapter import to_algorithm_view
+from src.algorithms.adapter import as_strategy_view, to_algorithm_view
 from src.algorithms.edf import schedule_edf
 from src.algorithms.equal_share import schedule_equal_share
 from src.algorithms.rolling_lp import schedule_rolling_lp
@@ -47,18 +47,7 @@ _ACCEPTS_OPTIONS = {"rolling_lp"}
 
 def _as_view(snapshot: Any) -> dict[str, Any]:
     """把 PublicSnapshot / 白名单字典 / 已是策略视图的字典统一成策略视图。"""
-    if hasattr(snapshot, "to_dict"):
-        return to_algorithm_view(snapshot)
-
-    if not isinstance(snapshot, Mapping):
-        raise TypeError("snapshot 必须是 PublicSnapshot 或其白名单字典")
-
-    vehicles = snapshot.get("vehicles") or []
-    # 已经是策略视图：车辆带 id 而不是 session_id/state。
-    if vehicles and all("id" in vehicle for vehicle in vehicles):
-        return dict(snapshot)
-
-    return to_algorithm_view(dict(snapshot))
+    return as_strategy_view(snapshot)
 
 
 def schedule(strategy_name: str, snapshot: Any, **options: Any) -> dict[str, float]:

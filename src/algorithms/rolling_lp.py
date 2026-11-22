@@ -228,3 +228,13 @@ def schedule_rolling_lp(
 
     except (cp.error.SolverError, ValueError, TypeError, OverflowError):
         return _fallback("exception")
+
+
+def schedule(snapshot, **options):
+    """C 云端调用约定：``src.algorithms.rolling_lp.schedule(PublicSnapshot)``。
+
+    额外关键字（例如 ``on_fallback``）原样透传给 ``schedule_rolling_lp``。
+    """
+    from src.algorithms.adapter import as_strategy_view
+
+    return schedule_rolling_lp(as_strategy_view(snapshot), **options)

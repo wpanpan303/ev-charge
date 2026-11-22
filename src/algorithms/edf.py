@@ -114,3 +114,14 @@ def schedule_edf(snapshot):
         remaining_capacity -= allocated_power
 
     return plan
+
+
+def schedule(snapshot):
+    """C 云端调用约定：``src.algorithms.edf.schedule(PublicSnapshot)`` → {session_id: kW}。
+
+    与 ``schedule_edf`` 的唯一区别是入参：这里接受 PublicSnapshot（或白名单字典），
+    内部先投影成策略视图。正式统一入口仍是 ``src.algorithms.schedule(name, snapshot)``。
+    """
+    from src.algorithms.adapter import as_strategy_view
+
+    return schedule_edf(as_strategy_view(snapshot))

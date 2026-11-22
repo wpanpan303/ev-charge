@@ -133,3 +133,23 @@ def eligible_vehicles(view: Mapping[str, Any]) -> list[dict[str, Any]]:
             continue
         result.append(vehicle)
     return result
+
+
+def as_strategy_view(snapshot: Any) -> dict[str, Any]:
+    """统一入参：PublicSnapshot / 白名单字典 / 已是策略视图的字典 → 策略视图。
+
+    这是对外的稳定入口，尤其给 C 的云端用：C 按
+    ``src.algorithms.<strategy>.schedule(PublicSnapshot)`` 调用，内部都先经过它。
+    """
+    if hasattr(snapshot, "to_dict"):
+        return to_algorithm_view(snapshot)
+
+    if not isinstance(snapshot, Mapping):
+        raise TypeError("snapshot 必须是 PublicSnapshot 或其白名单字典")
+
+    vehicles = snapshot.get("vehicles") or []
+    # 已经是策略视图：车辆带 id 而不是 session_id/state。
+    if vehicles and all("id" in vehicle for vehicle in vehicles):
+        return dict(snapshot)
+
+    return to_algorithm_view(dict(snapshot))

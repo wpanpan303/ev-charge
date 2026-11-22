@@ -82,3 +82,10 @@ def schedule_equal_share(snapshot: Mapping[str, Any]) -> dict[str, float]:
         vehicle_id: round(power, 6)
         for vehicle_id, power in plan.items()
     }
+
+
+def schedule(snapshot):
+    """C 云端调用约定：``src.algorithms.equal_share.schedule(PublicSnapshot)``。"""
+    from src.algorithms.adapter import as_strategy_view
+
+    return schedule_equal_share(as_strategy_view(snapshot))
