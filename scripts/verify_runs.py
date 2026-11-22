@@ -51,10 +51,17 @@ def load_summaries(root: Path) -> tuple[list[tuple[Path, dict]], list[Path]]:
     return runs, skipped
 
 
-def recompute_from_sessions(sessions: list[dict]) -> tuple[float, float, float]:
-    """独立重算 (总目标, 服务量, 缺电)，口径与 metrics.py 一致。"""
+def recompute_from_sessions(sessions: list[dict], cohort_ids=None
+                            ) -> tuple[float, float, float]:
+    """独立重算 (总目标, 服务量, 缺电)，口径与 metrics.py 一致。
+
+    ``cohort_ids`` 不为空时只统计冻结队列内的会话（第18章），
+    窗口切片的 run 必须按这个口径重算，否则背景负载会把满足率拉低。
+    """
     total_target = served = unmet = 0.0
     for session in sessions:
+        if cohort_ids is not None and str(session.get("session_id")) not in cohort_ids:
+            continue                      # 队列外的背景负载/竞争车辆不进主指标
         target = session.get("target_energy_kwh") or 0.0
         if target <= 0:
             continue                      # 目标为0的会话不进主指标分母
@@ -91,8 +98,17 @@ def check_run(run_dir: Path, summary: dict) -> list[str]:
 
     # 2) 从 sessions 独立重算，验证容差策略
     sessions = summary.get("sessions") or []
+    cohort_ids = None
+    cohort_path = run_dir / "cohort.json"
+    if cohort_path.exists():
+        payload = json.loads(cohort_path.read_text(encoding="utf-8"))
+        ids = payload.get("eligible_session_ids")
+        if (payload.get("cohort_source") not in (None, "all_sessions")
+                and isinstance(ids, list)):
+            cohort_ids = {str(value) for value in ids}
     if sessions:
-        total_target, served, recomputed_unmet = recompute_from_sessions(sessions)
+        total_target, served, recomputed_unmet = recompute_from_sessions(
+            sessions, cohort_ids)
         if abs(recomputed_unmet - unmet) > 2e-6:
             problems.append(
                 f"缺电重算不一致：sessions 得 {recomputed_unmet:.6f}，"
