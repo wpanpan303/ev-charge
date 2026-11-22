@@ -192,6 +192,14 @@ ASAP 参考峰值 **154.0 kW**（实测同刻需求峰值，不是并发车数×
 - `pytest tests -q`：**274 passed, 3 skipped, 231 subtests passed**
 - `check_model --check`：**passed，125 项**；真实回放 112 事件 / 38 会话 / 129.78 kWh / 重复一致 / 能量守恒
 - `scripts/verify_runs.py`：**23 个 run 全部通过**（口径一致、可重算、记录包齐全、不变量通过）
+- `scripts/b_mqtt_smoke.py`：**PASS** —— 真连 broker 验证网关侧：broker 起得来、`edge_node`
+  能订阅并接收云端计划、回执 `status=ACCEPTED` 且 `accepted_power_kw` 与下发值一致、
+  重复命令 `duplicate=true`、同 ID 异内容 `REJECTED`、边缘事件
+  `cloud_plan_accepted/duplicate/rejected` 全部落盘。**这条不需要等 C**，
+  用的是 A 的 `src.common.broker` 起的本地 Mosquitto。
+> 本机准备 Mosquitto：`tools/` 已被 gitignore，把官方安装包解到 `tools/mosquitto/`
+> （A 的 `python -m src.common.broker --start` 就认这个路径），不会污染仓库。
+
 
 ## 5. 结论（可直接讲）
 
