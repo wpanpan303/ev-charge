@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import paho.mqtt.client as mqtt
 
@@ -34,7 +35,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from src.common.config import load_config  # noqa: E402
 
-RUN_ID = "b_mqtt_smoke"
+RUN_ID = f"b_mqtt_smoke_{uuid4().hex[:8]}"
+READY_COMMAND = "smoke-ready"
 
 
 def wait_port(host: str, port: int, *, timeout: float = 20.0) -> bool:
@@ -82,12 +84,22 @@ class AckCollector:
     def __init__(self) -> None:
         self.messages: list[dict] = []
         self._event = threading.Event()
+        self.subscribed = threading.Event()
+        self.edge_ready = threading.Event()
+
+    def on_subscribe(self, client, userdata, mid, reason_codes, properties) -> None:
+        if reason_codes and not any(code.is_failure for code in reason_codes):
+            self.subscribed.set()
 
     def on_message(self, client, userdata, message) -> None:
         try:
-            self.messages.append(json.loads(message.payload))
+            ack = json.loads(message.payload)
         except json.JSONDecodeError:
-            self.messages.append({"__invalid__": message.payload[:200].decode("utf-8", "replace")})
+            ack = {"__invalid__": message.payload[:200].decode("utf-8", "replace")}
+        if isinstance(ack, dict) and ack.get("command_id") == READY_COMMAND:
+            self.edge_ready.set()
+            return
+        self.messages.append(ack)
         self._event.set()
 
     def wait(self, count: int, *, timeout: float = 20.0) -> bool:
@@ -137,15 +149,29 @@ def main() -> int:
             edge = subprocess.Popen(
                 [sys.executable, "-m", "src.edge.edge_node", "--run-id", RUN_ID],
                 cwd=PROJECT_ROOT, stdout=handle, stderr=subprocess.STDOUT)
-        time.sleep(3.0)   # 等它连上并订阅
-
         print("[3/5] 连 broker 发一条 PowerPlan ...")
         collector = AckCollector()
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
         client.on_message = collector.on_message
+        client.on_subscribe = collector.on_subscribe
         client.connect(host, port, 30)
         client.subscribe(topics["ack"], qos=1)
         client.loop_start()
+        if not collector.subscribed.wait(10):
+            print("   FAIL：Broker 未确认回执订阅")
+            return 2
+
+        # 探针只有命令编号，网关会回绝，不会应用功率或占用正式计划版本。
+        probe = json.dumps({"command_id": READY_COMMAND})
+        deadline = time.monotonic() + 20
+        while edge.poll() is None and time.monotonic() < deadline:
+            client.publish(topics["command"], probe, qos=1)
+            if collector.edge_ready.wait(0.25):
+                break
+        else:
+            print("   FAIL：未收到边缘就绪回执，日志尾部：")
+            print(tail(edge_log))
+            return 2
 
         first = plan_message(command_id="smoke-0001", power_kw={"demo_A": 4.0, "demo_B": 2.0})
         client.publish(topics["command"], json.dumps(first), qos=1)
