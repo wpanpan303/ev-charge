@@ -25,7 +25,12 @@ def exported_power_svg(trace, reports, *, strategy, mode):
         end = (utc_time(trace[-1]["end_sim"]) - origin).total_seconds() / 3600
         samples.append((end, samples[-1][1], samples[-1][2]))
     elif reports:
-        ordered = sorted(reports, key=lambda row: (utc_time(row["sim_time_utc"]), row["execution_seq"]))
+        # 同一 sim_time 有两条执行报告（边界清零 + 计划受理后），只取最后一条；
+        # 否则曲线会在 0 与实际功率之间反复跳，画成"梳子"。
+        latest = {}
+        for row in sorted(reports, key=lambda item: item["execution_seq"]):
+            latest[row["sim_time_utc"]] = row
+        ordered = sorted(latest.values(), key=lambda row: utc_time(row["sim_time_utc"]))
         origin = utc_time(ordered[0]["sim_time_utc"])
         samples = [((utc_time(row["sim_time_utc"]) - origin).total_seconds() / 3600,
                     row["site_power_kw"], row["capacity_kw"]) for row in ordered]
