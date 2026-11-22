@@ -1,0 +1,21 @@
+{
+  "accepted_power_kw": {
+    "fixture_A": 6.0,
+    "fixture_B": 0.0
+  },
+  "command_id": "b_fixture_edf:cmd:0001",
+  "duplicate": false,
+  "gateway_mode": "CLOUD",
+  "plan_version": 1,
+  "reason": null,
+  "requested_power_kw": {
+    "fixture_A": 6.0,
+    "fixture_B": 0.0
+  },
+  "run_id": "b_fixture_edf",
+  "schema_version": 1,
+  "site_cap_enforced": true,
+  "snapshot_seq": 1,
+  "source": "cloud",
+  "status": "ACCEPTED"
+}

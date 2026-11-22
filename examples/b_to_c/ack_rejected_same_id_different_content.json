@@ -1,0 +1,15 @@
+{
+  "accepted_power_kw": {},
+  "command_id": "cloud-0001",
+  "duplicate": false,
+  "gateway_mode": "CLOUD",
+  "plan_version": 1,
+  "reason": "command_id已被不同的计划内容使用过，拒绝执行（同ID不同内容）",
+  "requested_power_kw": {},
+  "run_id": "c_handoff_demo",
+  "schema_version": 1,
+  "site_cap_enforced": true,
+  "snapshot_seq": 1,
+  "source": "gateway",
+  "status": "REJECTED"
+}
