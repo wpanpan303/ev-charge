@@ -110,9 +110,8 @@ def _preflight(config, mode):
     import cvxpy as cp
     if config["solver"] not in cp.installed_solvers():
         raise RuntimeError(f"求解器{config['solver']}未安装，请先完成第6章求解器自检。")
-    executable = config["paths"]["mosquitto_dir"] / "mosquitto.exe"
-    if not executable.is_file():
-        raise RuntimeError(f"未找到项目本地broker：{executable}。请按tools/README.md准备Mosquitto及依赖。")
+    from src.common.broker import resolve_mosquitto
+    executable = resolve_mosquitto(config)
     if mode == "real":
         if config["data_mode"] != "real":
             raise RuntimeError("真实模式要求config/base.yaml中的data_mode为real；不会使用人工数据替代。")
@@ -151,7 +150,10 @@ def _bootstrap(arguments):
         return None
     executable = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     if not executable.is_file():
-        raise RuntimeError(f"项目虚拟环境未找到：{executable}。请按README建立Python 3.13环境并安装requirements-lock.txt。")
+        import struct
+        if sys.version_info[:2] == (3, 13) and struct.calcsize("P") == 8:
+            return None
+        raise RuntimeError("项目没有.venv，请选择已安装依赖的Python 3.13 64位环境运行start_demo.py。")
     child = subprocess.Popen([str(executable), str(ROOT / "start_demo.py"), *arguments], cwd=ROOT)
     try:
         return child.wait()
@@ -190,9 +192,13 @@ def main(argv=None):
         from src.common.config import load_config
         from src.common.broker import write_broker_config
         config = load_config()
-        executable, _ = _preflight(config, mode)
         for section, label in (("mqtt", "MQTT"), ("api", "API"), ("dashboard", "看板")):
             _available(config[section]["host"], config[section]["port"], label)
+        if mode == "real":
+            from src.data.prepare import prepare_real_data
+            ready = prepare_real_data(config, prompt_token=True)
+            print(f"真实数据就绪：{ready['sessions']}个会话，{ready['event_count']}条事件。", flush=True)
+        executable, _ = _preflight(config, mode)
         run_name = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + f"-{mode}-{os.getpid()}"
         folder = config["paths"]["runs_dir"] / "demo_start" / run_name
         folder.mkdir(parents=True, exist_ok=False)

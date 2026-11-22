@@ -83,6 +83,27 @@ def write_broker_config(config: dict[str, Any], output_path: str | Path | None =
     return target
 
 
+
+def resolve_mosquitto(config: dict[str, Any]) -> Path:
+    """Find an existing Windows broker; never install or register a service."""
+    import shutil
+    candidates = [_configured_path(config, "mosquitto_dir") / "mosquitto.exe"]
+    custom = os.environ.get("MOSQUITTO_DIR")
+    if custom:
+        candidates.append(Path(custom) / "mosquitto.exe")
+    located = shutil.which("mosquitto.exe") or shutil.which("mosquitto")
+    if located:
+        candidates.append(Path(located))
+    for variable in ("ProgramFiles", "ProgramFiles(x86)"):
+        if os.environ.get(variable):
+            candidates.append(Path(os.environ[variable]) / "mosquitto/mosquitto.exe")
+    candidates += [Path(drive + ":/Mosquitto/mosquitto.exe") for drive in ("C", "D", "E")]
+    for path in candidates:
+        if path.is_file():
+            return path.resolve()
+    raise RuntimeError("未找到已有Mosquitto。请在本机.env设置EV_MOSQUITTO_DIR，例如 E:/Mosquitto；无须重新安装。")
+
+
 def _check_port_available(host: str, port: int) -> None:
     """仅尝试绑定后立即释放；绝不停止或复用已有监听程序。"""
     try:
@@ -106,9 +127,7 @@ def _stop_own_process(process: subprocess.Popen) -> None:
 
 def _run_broker(config: dict[str, Any]) -> int:
     host, port = _listener(config)
-    executable = _configured_path(config, "mosquitto_dir") / "mosquitto.exe"
-    if not executable.is_file():
-        raise RuntimeError("未找到项目本地 mosquitto.exe，请先完成第6章环境配置")
+    executable = resolve_mosquitto(config)
     _check_port_available(host, port)
     runtime = write_broker_config(config)
     print(f"正在启动 Broker：{host}:{port}，按 Ctrl+C 停止本次子进程。", flush=True)

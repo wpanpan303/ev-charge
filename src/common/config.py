@@ -27,6 +27,7 @@ ENV_OVERRIDES = {
     "EV_MQTT_HOST": ("mqtt", "host", str), "EV_MQTT_PORT": ("mqtt", "port", int),
     "EV_API_HOST": ("api", "host", str), "EV_API_PORT": ("api", "port", int),
     "EV_DASHBOARD_HOST": ("dashboard", "host", str), "EV_DASHBOARD_PORT": ("dashboard", "port", int),
+    "EV_MOSQUITTO_DIR": ("paths", "mosquitto_dir", str),
     "EV_RAW_DATA_PATH": ("paths", "raw_data", str),
     "EV_DATASET_PATH": ("paths", "processed_events", str),
     "EV_DB_PATH": ("paths", "database", str), "EV_HISTORY_PATH": ("paths", "historical_sessions", str),
