@@ -1,6 +1,7 @@
 # 三人使用一致的源码换行，避免本地审计中的代码哈希因CRLF/LF变化。
 * text=auto eol=lf
 *.ps1 text eol=crlf
+*.cmd text eol=crlf
 *.png binary
 *.jpg binary
 *.pdf binary

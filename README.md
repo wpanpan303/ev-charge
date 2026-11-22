@@ -1,10 +1,39 @@
 # 园区充电桩有序充电与削峰调度系统
 
-根据课程《完整实施方案》第 7 章建立的项目骨架。
+当前工作区已整合A设备模型、B正式算法/网关/指标、C云端/数据库/网页。真实会话由Caltech ACN官方API自动获取，保留分页原文和来源凭证；数据属于历史记录，设备执行使用同一仿真引擎。
 
-当前已完成：项目骨架、统一配置、真实样本审计、字段清洗、私有事件与公开快照隔离、本机环境自检，以及A的事件引擎/设备模型与离线回放。
-尚待实现：自动下载器、B的正式算法与网关、C的MQTT业务接入/API/看板、完整闭环和正式对照实验。
-人工手算与真实事件的测试功率回放已可运行；当前不产生正式调度策略性能结论。
+## 运行完整项目
+
+Windows双击根目录的`start_demo.cmd`，选择 **1：真实历史会话**。程序会一起启动消息代理、云端、唯一设备执行器和网页；在页面点击“开始运行”。保持启动窗口打开，按Ctrl+C结束自己的后台服务。
+
+也可在项目根目录运行：
+
+```powershell
+.\.venv\Scripts\python.exe start_demo.py --real --open-browser
+```
+
+网页：`http://127.0.0.1:8501`；API：`http://127.0.0.1:8000`。端口均读取统一配置。
+页面支持开始、暂停/继续、结束、调容、模拟断云、恢复同步、车辆与实际功率/电量展示和运行包导出。
+正式运行默认滚动LP；云计划经B网关校验/裁剪/幂等处理后才交给A执行。断云由B的受限EDF接管，恢复后只接受新快照计划。完整事件和未来拔枪仍留在执行器私有侧。
+
+## 生成正式策略比较
+
+```powershell
+.\.venv\Scripts\python.exe -m src.experiments.run --mode batch
+```
+
+三种正式策略（均分、EDF、滚动LP）使用同一真实队列、同一设备模型和同一指标函数，在ASAP峰值的1.0/0.8/0.6容量下运行；ASAP是单独无站级容量限制的参考。结果写入`runs/batch_*_summary.json`，网页批量对比区会读取当前模式的结果。样本为当前历史开发窗口，不能当独立测试集泛化结论。
+
+## 官方自动取数
+
+令牌仅放本机`.env`的`ACN_TOKEN`，不在代码、截图和Git中分享。当前活动原始文件由`config/base.yaml`的`paths.raw_data`指定。
+
+```powershell
+.\.venv\Scripts\python.exe -m src.data.download --dry-run
+.\.venv\Scripts\python.exe -m src.data.download --output data/raw/acn_next.json
+```
+
+已有输出拒绝覆盖。成功时会同时生成`.source.json`来源凭证和`.pages`原始分页目录，核对记录总数及每页SHA256。换用新文件后须更新统一原始路径并运行`python -m src.data.normalize --audit`，随后重启服务；不要在正在运行的实验中切换来源。
 
 ## GitHub三人协作与新成员开始
 
@@ -32,6 +61,37 @@ A将`dev-b`改为`dev-a`，C改为`dev-c`。Python统一3.13 64位；每人建�
 源码、两份配置、锁定依赖、测试和人工样例随仓库共享。`.env`、`.venv`、真实raw/processed数据、运行记录、数据库及Mosquitto二进制由各电脑独立保管，已配置忽略规则。
 新成员可先跑人工样例和单测；真实回放及第5/9章完整验收须向A取得同一版本原始JSON与来源说明，并在本机重新运行`python -m src.data.normalize --audit`。
 broker启动和第6章完整自检还需要按`tools/README.md`准备本机Mosquitto。不要把缺失真实数据或本机程序误当作算法错误。
+
+## A明日汇报与自动取数
+
+已有真实样本时，可重新清洗、运行完整设备验收、验证本机MQTT遥测链路，并生成可双击打开的离线报告：
+
+```powershell
+.\.venv\Scripts\python.exe scripts/prepare_A_demo.py
+```
+
+Windows也可双击根目录的`prepare_A_demo.cmd`，检查通过后自动打开报告。
+
+报告为`runs/A_report/A_progress.html`，属于历史回放证据页面。没有本机Mosquitto时可用`--skip-mqtt`，报告会明确显示跳过，不能称网络链路已通过。
+已有broker会保留；脚本若自行启动临时broker，会在检查完成后停止自己的进程。脚本不联网取数、不替换原始JSON、不改变统一参数。
+
+官方自动下载使用`config/data.yaml`的站点、UTC起止时间和最低电量。先查看计划，再另存下载：
+
+```powershell
+.\.venv\Scripts\python.exe -m src.data.download --dry-run
+.\.venv\Scripts\python.exe -m src.data.download --output data/raw/acn_caltech_api.json
+```
+
+第二条需要先在[ACN官方数据页](https://ev.caltech.edu/dataset.html)注册并取得API令牌，只填本机`.env`的`ACN_TOKEN`，不在命令参数、截图或Git中共享。
+已有输出会拒绝覆盖；下载成功后同目录还有`.source.json`来源凭证与`.pages`原始分页目录。官方API获取的是历史会话，不能声称实时连接了园区实体充电桩。
+
+下载与清洗分开。要验证另存的新数据，可明确选择独立输出，不覆盖现有演示样本和清洗结果：
+
+```powershell
+.\.venv\Scripts\python.exe -m src.data.normalize --input data/raw/acn_caltech_api.json --out data/processed/api_probe --manifest data/processed/api_probe/manifest.json --audit
+```
+
+查看新样本审计后，再由A决定是否将它切换为团队统一数据。现有36会话只是开发样本，正式多日队列、数据集划分和正式策略对照仍需后续冻结。
 
 ## 负责人和目录
 
@@ -245,3 +305,7 @@ Mosquitto 2.1.2从官方安装器解包到项目 `tools/mosquitto`，未执行�
 结果在`runs/chapter9/model_check.md`，增量对接包为`runs/chapter9/A_device_handoff.zip`。
 人工样例独立使用6kW/6kW，base默认7kW/60kW保持不变。真实回放使用测试功率信号验证物理执行，不是B正式策略。
 当前G1仍等待B/C接入：A提供设备、快照和实际执行报告；B负责正式算法/网关/ACK；C负责消息/存储/API。
+
+## 完整项目启动
+
+完成真实数据审计并同步B正式算法与网关后，运行`python start_demo.py --real --open-browser`，或双击`start_demo.cmd`选择真实模式。启动器统一启动本机代理、云端API、唯一设备执行器和网页；退出启动终端会清理自己的后台进程。详见`docs/c-integration.md`。

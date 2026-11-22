@@ -189,6 +189,24 @@ class SimulationEngine:
         self._reports.append(report)
         return deepcopy(report)
 
+    def set_capacity(self, capacity_kw: float) -> PublicSnapshot:
+        """Apply an accepted station limit at the current simulation boundary."""
+        snapshot = self.snapshot()
+        capacity = _capacity(capacity_kw)
+        if capacity == self._capacity:
+            return snapshot
+        self._stream.set_capacity(capacity)
+        self._capacity = capacity
+        self._decision(["CAPACITY_CHANGE"])
+        return self.snapshot()
+
+    def clear_plan(self) -> PublicSnapshot:
+        """Invalidate the active plan at the current boundary before local takeover."""
+        self.snapshot()
+        if self._plan is not None:
+            self._decision(["PLAN_CLEARED"])
+        return self.snapshot()
+
     def _advance_one(self, moment: datetime, reasons: list[str]) -> None:
         # 先在独立状态上积分和释放事件；失败时保持原时钟、快照、电量和日志一致。
         working = deepcopy(self._stream)
