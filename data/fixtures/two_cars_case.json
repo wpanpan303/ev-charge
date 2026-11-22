@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "data_mode": "fixture",
+  "description": "第10章两车手算例子：站级6kW、每车上限6kW；A车2kWh且09:30离站，B车4kWh且11:00离站。均分应得5.5kWh/满足率91.67%/完成率50%；EDF与两阶段LP应使两车都完成、峰值6kW。",
+  "sessions_file": "two_cars.json",
+  "model": {
+    "capacity_kw": 6.0,
+    "max_vehicle_power_kw": 6.0,
+    "control_period_seconds": 300,
+    "efficiency": 1.0
+  },
+  "expected": {
+    "last_unplug_utc": "2019-05-01T11:00:00Z",
+    "equal_share": {
+      "total_delivered_kwh": 5.5,
+      "satisfaction_percent": 91.6666667,
+      "completion_percent": 50.0,
+      "total_unmet_kwh": 0.5
+    },
+    "restricted_strategies_complete_all": true,
+    "asap_initial_peak_kw": 12.0
+  }
+}

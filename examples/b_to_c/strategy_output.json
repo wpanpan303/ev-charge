@@ -1,0 +1,7 @@
+{
+  "note": "这是 schedule('edf', public_snapshot) 的原始返回，C 用它构造计划消息",
+  "power_kw": {
+    "fixture_A": 6.0,
+    "fixture_B": 0.0
+  }
+}

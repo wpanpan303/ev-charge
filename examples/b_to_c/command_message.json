@@ -1,0 +1,13 @@
+{
+  "command_id": "b_fixture_edf:cmd:0001",
+  "expires_at_sim": "2019-05-01T09:05:00Z",
+  "plan_version": 1,
+  "power_kw": {
+    "fixture_A": 6.0,
+    "fixture_B": 0.0
+  },
+  "run_id": "b_fixture_edf",
+  "schema_version": 1,
+  "snapshot_seq": 1,
+  "valid_from_sim": "2019-05-01T09:00:00Z"
+}
