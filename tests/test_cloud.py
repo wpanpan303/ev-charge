@@ -35,11 +35,10 @@ class CloudTests(unittest.TestCase):
         config = load_config()
         model, _ = fixture_engine(config, "contract")
         snapshot = model.start()
-        implementation = Mock()
-        implementation.schedule.return_value = {}
-        with patch("src.cloud.scheduling.import_module", return_value=implementation):
+        implementation = Mock(return_value={})
+        with patch("src.algorithms.schedule", implementation):
             plan = build_plan(snapshot, scheduler("edf"))
-        implementation.schedule.assert_called_once_with(snapshot)
+        implementation.assert_called_once_with("edf", snapshot)
         self.assertEqual(plan.snapshot_seq, snapshot.snapshot_seq)
         self.assertEqual(model.apply_validated_plan(plan)["command_id"], plan.command_id)
 
