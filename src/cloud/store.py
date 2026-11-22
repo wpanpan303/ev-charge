@@ -110,6 +110,14 @@ class Store:
         row = self.db.execute("SELECT through_seq FROM journal_progress WHERE run_id=?", (run_id,)).fetchone()
         return row[0] if row else 0
 
+    def journal_status(self, run_id):
+        """没有连续同步证据时，云端不能把缺失结算的累计电量标为精确。"""
+        row = self.db.execute("SELECT MAX(seq) FROM journal WHERE run_id=?", (run_id,)).fetchone()
+        latest = (row[0] if row else None) or 0
+        through = self.progress(run_id)
+        return {"through_seq": through, "latest_received_seq": latest,
+                "complete": latest > 0 and through == latest}
+
     def journal_record(self, run_id, seq):
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO journal VALUES (?, ?)", (run_id, seq))

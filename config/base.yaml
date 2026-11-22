@@ -41,7 +41,7 @@ dashboard:
 
 # 所有相对路径均以 ev-charge 根目录解析，不依赖终端当前目录。
 paths:
-  raw_data: data/raw/acn_caltech_raw.json
+  raw_data: data/raw/acn_caltech_api_20261122.json
   processed_events: data/processed/events.jsonl
   audit_csv: data/processed/audit.csv
   manifest: data/raw/manifest.json

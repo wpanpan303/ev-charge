@@ -179,7 +179,8 @@ def run_once(strategy: str, *, case: Mapping[str, Any], raw: list[dict[str, Any]
              outage: tuple[str, str] | None = None,
              stale_plan_probe: bool = False,
              case_file: str = "three_cars_case.json",
-             reference_peak_kw: float | None = None) -> dict[str, Any]:
+             reference_peak_kw: float | None = None,
+             energy_tolerance_kwh: float = 1e-5) -> dict[str, Any]:
     """人工用例回放入口（A 的三车设备验收，或 B 的两车手算例子）。"""
     normalized = normalize(raw)
     model = dict(case["model"])
@@ -357,7 +358,7 @@ def plan_window(events: list[dict[str, Any]], window_start: str, window_end: str
         "note": ("背景负载从各自接入时刻起跑；仿真到测试队列全部拔枪；"
                  "主指标只统计冻结队列，一车一次"),
     }
-    return selected, utc(sim_start), utc(run_end), (cohort or None), source, info
+    return selected, utc(sim_start), utc(run_end), cohort, source, info
 
 
 def run_real_once(strategy: str, *, events: list[dict[str, Any]],
@@ -368,7 +369,8 @@ def run_real_once(strategy: str, *, events: list[dict[str, Any]],
                   stale_plan_probe: bool = False,
                   reference_peak_kw: float | None = None,
                   window: tuple[str, str] | None = None,
-                  cohort_session_ids: list[str] | None = None
+                  cohort_session_ids: list[str] | None = None,
+                  energy_tolerance_kwh: float = 1e-5
                   ) -> dict[str, Any]:
     """真实事件回放入口：同一套闭环，只是事件来自 data/processed/events.jsonl。
 
@@ -401,7 +403,7 @@ def run_real_once(strategy: str, *, events: list[dict[str, Any]],
         outage=outage, stale_plan_probe=stale_plan_probe,
         reference_peak_kw=reference_peak_kw,
         cohort_session_ids=cohort, cohort_source=cohort_source,
-        window_info=window_info)
+        window_info=window_info, energy_tolerance_kwh=energy_tolerance_kwh)
 
 
 def _execute(strategy: str, *, events, model, run_id, output_root,
@@ -412,7 +414,7 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
              stale_plan_probe: bool = False,
              reference_peak_kw: float | None = None,
              cohort_session_ids=None, cohort_source="all_sessions",
-             window_info=None) -> dict[str, Any]:
+             window_info=None, energy_tolerance_kwh: float = 1e-5) -> dict[str, Any]:
     """两种入口共用的闭环主体（可含断云区间），写出全部产物并返回 summary。"""
     from src.edge.engine import SimulationEngine
 
@@ -496,7 +498,7 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
             started = time.perf_counter()
             local_plan = gateway.get_local_schedule(view)
             elapsed_ms = (time.perf_counter() - started) * 1000.0
-            solver_records.append({"solve_time_ms": elapsed_ms, "status": "local_edf",
+            solver_records.append({"solve_time_ms": elapsed_ms, "status": "",
                                    "fallback": True})
             if local_plan is None:
                 raise RuntimeError("断网期间本地受限EDF没有给出计划")
@@ -527,13 +529,13 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
             if manual_case is None:
                 raise RuntimeError("manual策略需要人工用例，真实数据请用 equal_share/edf/rolling_lp")
             requested = manual_schedule_plan(manual_case, view)
-            status = "reference"
+            status = ""
         elif strategy == "rolling_lp":
             requested = run_strategy("rolling_lp", view, on_fallback=fallbacks.append)
-            status = "optimal" if not fallbacks else "solver_failed"
+            status = "" if not fallbacks else "solver_failed"
         else:
             requested = run_strategy(strategy, view)
-            status = "optimal"
+            status = ""
         elapsed_ms = (time.perf_counter() - started) * 1000.0
 
         record = {"solve_time_ms": elapsed_ms, "status": status}
@@ -568,6 +570,7 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
         ],
         solver_records=solver_records,
         reference_peak_kw=reference_peak_kw,
+        energy_tolerance_kwh=energy_tolerance_kwh,
         cohort_session_ids=cohort_session_ids,
     )
 
@@ -618,6 +621,7 @@ def _execute(strategy: str, *, events, model, run_id, output_root,
         "decisions.jsonl": _jsonl(engine.decision_log()),
         "execution_reports.jsonl": _jsonl(engine.telemetry_log()),
         "acks.jsonl": _jsonl(acks),
+        "solver_records.jsonl": _jsonl(solver_records),
         "sessions.jsonl": _jsonl(engine.completed_sessions()),
         "link_events.jsonl": _jsonl(link_log),
     }

@@ -58,7 +58,7 @@ def make_bundle(config, run_id, mode, records, *, cohort=None, provenance=None, 
     if cohort is None:
         cohort = {"kind": "observed_sessions", "session_ids": sorted({
             v["session_id"] for row in records.get("snapshot", []) for v in row["vehicles"]
-        })}
+        } | {row["session"]["session_id"] for row in records.get("session", [])})}
     columns = ["run_id", "snapshot_seq", "execution_seq", "sim_time_utc", "command_id",
                "site_power_kw", "capacity_kw", "vehicles"]
     output = io.StringIO(newline="")
@@ -81,7 +81,8 @@ def make_bundle(config, run_id, mode, records, *, cohort=None, provenance=None, 
     for key, filename in {
         "snapshot": "snapshots.jsonl", "execution": "execution_reports.jsonl",
         "command": "commands.jsonl", "ack": "acknowledgements.jsonl",
-        "event": "events.jsonl", "trace": "trace.jsonl",
+        "event": "events.jsonl", "trace": "trace.jsonl", "session": "sessions.jsonl",
+        "solver": "solver_records.jsonl",
     }.items():
         bundle[filename] = "".join(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n"
                                    for row in records.get(key, []))

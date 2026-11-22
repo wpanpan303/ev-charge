@@ -8,6 +8,17 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from src.common.schemas import PublicSnapshot, PublicVehicle, utc_time
 
 ID = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")]
+
+
+def valid_opaque_id(value):
+    if not value.strip() or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError("Session or station identifiers must be nonempty and contain no control characters")
+    return value
+
+
+# Official ACN session IDs contain an internal space before the timestamp.
+# They are opaque public identifiers, separate from run IDs used in file paths.
+SessionID = Annotated[str, Field(min_length=1, max_length=512), AfterValidator(valid_opaque_id)]
 RunID = Annotated[str, Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")]
 Seq = Annotated[int, Field(gt=0)]
 Power = Annotated[float, Field(ge=0, allow_inf_nan=False)]
@@ -90,7 +101,31 @@ class Ack(Wire):
     sim_time_utc: UTCText
     accepted: bool
     reason: str
-    actual_power_kw: dict[ID, Power]
+    actual_power_kw: dict[SessionID, Power]
+
+
+class ClosedSession(BaseModel):
+    """只接收A设备已经发生的离站结算，不携带私有未来事件或历史策略电量。"""
+    model_config = ConfigDict(extra="forbid", strict=True)
+    session_id: SessionID
+    station_id: SessionID
+    target_energy_kwh: Power | None
+    delivered_energy_kwh: Power
+    actual_disconnect_observed_utc: UTCText
+    state: Literal["DISCONNECTED"]
+
+
+class Session(Wire):
+    run_id: ID
+    session_seq: Seq
+    sim_time_utc: UTCText
+    session: ClosedSession
+
+    @model_validator(mode="after")
+    def validate_observed_departure(self):
+        if utc_time(self.session.actual_disconnect_observed_utc) > utc_time(self.sim_time_utc):
+            raise ValueError("Session departure has not happened at telemetry time")
+        return self
 
 
 class Event(Wire):

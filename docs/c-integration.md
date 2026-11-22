@@ -1,22 +1,34 @@
 # C 云端与看板验收
 
-## 从 IDE 启动三车
+## 一键启动并明确选择数据模式
 
-从仓库根目录启动本机 Mosquitto。如果团队目录已经放好
-`tools/mosquitto/mosquitto.exe`，使用 `python -m src.common.broker --start`。
-使用本机已有的安装时，在默认配置下可运行：
+先按README准备项目`.venv`、锁定依赖和`tools/mosquitto/mosquitto.exe`及其依赖文件。
+双击根目录`start_demo.cmd`，输入1使用真实历史会话，输入2使用人工三车验收。
+启动器会依次启动自己的本机Mosquitto、C云端、唯一设备执行器及Streamlit，
+所有端口均读取统一配置；无需另开一个broker。全部就绪后自动打开看板。
+
+命令行可明确指定模式：
 
 ```powershell
-& 'E:\Mosquitto\mosquitto.exe' -c config/mosquitto.conf -v
+.\.venv\Scripts\python.exe start_demo.py --real --open-browser
+.\.venv\Scripts\python.exe start_demo.py --fixture --open-browser
 ```
 
-在 IDE 里直接运行根目录的 `start_demo.py`，脚本会自动调用项目的 `.venv`。
-Windows 也可以双击根目录的 `start_demo.cmd`。它们启动 C 云端、使用 A 的
-`SimulationEngine` 的验收发布器和 Streamlit。打开 `http://127.0.0.1:8000/health`，
-等待 broker、edge、database、strategy_available、solver_available 为 true，
-然后打开 `http://127.0.0.1:8501`。样例数据库默认是 `runs/c-fixture.sqlite3`。
+直接从IDE运行`start_demo.py`或不指定模式时，默认检查真实模式，不自动退成人工模式。
+`--real`要求当前`data_mode=real`、原始JSON/manifest/events版本一致，以及正式B所选策略和
+EDF可运行；缺数据、占位算法或求解器异常会明确失败，不把人工样例标成真实数据。
+真实设备进程是`src.edge.real_peer --real`，云端不带`--fixture`。
+人工模式使用`src.edge.c_fixture`及`src.cloud.main --fixture`，页面和结果明确标记fixture。
+真实模式沿用统一配置的数据库；人工数据库单独使用`runs/c-fixture.sqlite3`。
 
-点击开始，看到车辆和正的实际功率后暂停。将容量调到 2 kW，等边缘确认，
+启动器检查`/health`中的broker、edge、database、strategy_available、solver_available及
+data_mode，再启动看板。看板地址读取配置，默认`http://127.0.0.1:8501`；健康接口默认
+`http://127.0.0.1:8000/health`。保持启动终端打开，按Ctrl+C正常停止本次四个服务。
+若端口已占用，启动器报错且不停止或复用既有进程；请先正常结束此前自己启动的演示，
+或修改本机端口配置。服务日志保存在`runs/demo_start/<本次时间-模式-PID>/`。
+缺环境、broker、真实数据或B策略时按终端提示修复后重开；不要重复启动多套设备执行器。
+
+人工验收时点击开始，看到车辆和正的实际功率后暂停。将容量调到 2 kW，等边缘确认，
 注入 600 仿真秒断云，再继续。检查事件出现 FALLBACK、RESYNC、CLOUD，
 以及容量下方的实际功率、同一快照的多条执行报告。结束后导出 ZIP。
 边缘先发新的快照恢复调度，再补传历史，`/state` 的 `journal_through_seq` 是云端已确认的连续日志序号。

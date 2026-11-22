@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 import json
 import logging
+import math
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
@@ -14,16 +15,17 @@ import cvxpy as cp
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, Response
 
-from src.cloud.messages import Ack, Control, ControlAck, ControlRequest, Event, Execution, Heartbeat, ID
+from src.cloud.messages import Ack, Control, ControlAck, ControlRequest, Event, Execution, Heartbeat, ID, Session
 from src.cloud.mqtt import Bus
 from src.cloud.scheduling import build_plan, scheduler
 from src.cloud.store import Store
 from src.common.config import config_summary, load_config
-from src.common.schemas import PublicSnapshot
+from src.common.schemas import PublicSnapshot, utc_time
 from src.experiments.records import archive, make_bundle
+from src.experiments.online_metrics import formal_runtime_metrics
 
 logger = logging.getLogger(__name__)
-RECORDS = ("snapshot", "execution", "command", "ack", "event")
+RECORDS = ("snapshot", "execution", "command", "ack", "event", "session", "solver")
 
 
 class Cloud:
@@ -31,6 +33,20 @@ class Cloud:
         self.config = config
         self.mode = "fixture" if fixture else config["data_mode"]
         self.strategy = "fixture_share" if fixture else config["strategy"]
+        self.source_provenance = {"kind": "artificial_fixture"}
+        if self.mode == "real":
+            manifest = json.loads(config["paths"]["manifest"].read_text(encoding="utf-8-sig"))
+            self.source_provenance = {"kind": "official_historical_sessions",
+                "source_url": manifest["source_url"], "source_sha256": manifest["source_sha256"],
+                "source_file": manifest["source_file"],
+                "source_record_count": manifest["summary"]["source_record_count"],
+                "query_window_utc": manifest["summary"]["query_window_utc"]}
+            receipt = config["paths"]["raw_data"].with_name(config["paths"]["raw_data"].name + ".source.json")
+            if receipt.is_file():
+                value = json.loads(receipt.read_text(encoding="utf-8"))
+                if value.get("raw_sha256") == manifest["source_sha256"] and value.get("pagination_complete") is True:
+                    self.source_provenance.update(acquisition="official_API", page_count=value["page_count"],
+                        downloaded_at_utc=value["downloaded_at_utc"], pagination_complete=True)
         self.strategy_error = None
         try:
             self.schedule = scheduler(self.strategy)
@@ -84,6 +100,10 @@ class Cloud:
             elif kind == "event":
                 event = Event.model_validate(payload)
                 self.store.put(kind, event.event_seq, event.event_seq, event.model_dump(), self.mode)
+            elif kind == "session":
+                settled = Session.model_validate(payload)
+                self.store.put(kind, settled.session.session_id, settled.session_seq,
+                               settled.model_dump(), self.mode)
             elif kind == "ack":
                 ack = Ack.model_validate(payload)
                 self.store.put(kind, ack.command_id, ack.snapshot_seq, ack.model_dump(), self.mode)
@@ -92,6 +112,9 @@ class Cloud:
                 self.store.put(kind, snap.snapshot_seq, snap.snapshot_seq, snap.to_dict(), self.mode)
             else:
                 raise ValueError("Unknown telemetry kind")
+            if self.mode == "real":
+                self.store.put("provenance", "source", 0,
+                               dict(self.source_provenance, run_id=payload["run_id"]), self.mode)
             if journal_seq is not None:
                 run_id = payload["run_id"]
                 through = self.store.journal_record(run_id, journal_seq)
@@ -114,6 +137,11 @@ class Cloud:
         if saved is None and self.schedule is not None:
             plan = build_plan(snapshot, self.schedule)
             saved = plan.to_dict()
+            metadata = getattr(self.schedule, "last_metadata", None)
+            if metadata is not None:
+                self.store.put("solver", plan.snapshot_seq, plan.snapshot_seq,
+                               dict(metadata, run_id=plan.run_id, snapshot_seq=plan.snapshot_seq,
+                                    sim_time_utc=snapshot.sim_time_utc), self.mode)
             self.store.put("command", plan.snapshot_seq, plan.snapshot_seq, saved, self.mode)
         if saved is not None:
             self.bus.publish("command", saved, qos=self.config["mqtt"]["command_qos"])
@@ -154,7 +182,10 @@ class Cloud:
         mode = self.store.run(run_id)
         if mode is None:
             raise LookupError(run_id)
-        return mode, {kind: self.store.read(run_id, kind) for kind in RECORDS}
+        records = {kind: self.store.read(run_id, kind) for kind in RECORDS}
+        records["_journal"] = self.store.journal_status(run_id)
+        records["_provenance"] = self.store.latest(run_id, "provenance") or {}
+        return mode, records
 
 
 async def heartbeat(cloud):
@@ -163,10 +194,36 @@ async def heartbeat(cloud):
         await asyncio.sleep(1)
 
 
-def runtime_metrics(mode, records):
+def runtime_metrics(mode, records, energy_tolerance_kwh=0.1):
     reports = records["execution"]
+    latest = max(reports, key=lambda row: row["execution_seq"], default=None)
+    anchor = utc_time(latest["sim_time_utc"]) if latest else None
+    current = {row["session_id"]: row for row in latest["vehicles"]} if latest else {}
+    closed_packets = [row for row in records.get("session", [])
+                      if anchor is not None and
+                      utc_time(row["session"]["actual_disconnect_observed_utc"]) <= anchor]
+    closed = {row["session"]["session_id"]: row["session"] for row in closed_packets}
+    seen = {vehicle["session_id"]
+            for kind in ("snapshot", "execution") for row in records.get(kind, [])
+            if anchor is not None and utc_time(row["sim_time_utc"]) <= anchor
+            for vehicle in row["vehicles"]}
+    missing = seen - current.keys() - closed.keys()
+    overlap = current.keys() & closed.keys()
+    sequences = {row["session_seq"] for row in closed_packets}
+    complete_sessions = not sequences or sequences == set(range(1, max(sequences) + 1))
+    journal_complete = records.get("_journal", {}).get("complete", False)
+    # 累计值直接取A的设备状态与最终结算，绝不再次积分功率，也不读原始历史电量。
+    delivered = math.fsum([row["delivered_energy_kwh"] for row in closed.values()]
+                          + [row["delivered_energy_kwh"] for sid, row in current.items() if sid not in closed])
     return {"data_mode": mode, "peak_kw": max((row["site_power_kw"] for row in reports), default=None),
-            "execution_count": len(reports), "formal_metrics": "awaiting_B_metrics"}
+            "execution_count": len(reports), "formal_metrics": formal_runtime_metrics(
+                records, energy_tolerance_kwh=energy_tolerance_kwh),
+            "delivered_energy_kwh": delivered,
+            "energy_is_exact": latest is not None and not missing and not overlap
+                               and complete_sessions and journal_complete,
+            "closed_session_count": len(closed), "active_session_count": len(current.keys() - closed.keys()),
+            "unsettled_session_count": len(missing), "journal_complete": journal_complete,
+            "energy_as_of_sim_time_utc": latest["sim_time_utc"] if latest else None}
 
 
 def create_app(config=None, *, fixture=False):
@@ -196,7 +253,8 @@ def create_app(config=None, *, fixture=False):
         return {"broker": cloud.bus.ready, "edge": state["edge_online"], "database": True,
                 "solver": cloud.config["solver"], "solver_available": cloud.config["solver"] in cp.installed_solvers(),
                 "strategy": cloud.strategy, "strategy_available": cloud.schedule is not None,
-                "strategy_error": cloud.strategy_error, "data_mode": cloud.mode}
+                "strategy_error": cloud.strategy_error, "data_mode": cloud.mode,
+                "data_source": cloud.source_provenance}
 
     @app.get("/state")
     async def state(run_id: ID | None = None):
@@ -218,7 +276,7 @@ def create_app(config=None, *, fixture=False):
     async def metrics(run_id: ID):
         cloud = app.state.cloud
         mode, data = await fetch_records(cloud, run_id)
-        return runtime_metrics(mode, data)
+        return runtime_metrics(mode, data, cloud.config["energy_tolerance_kwh"])
 
     @app.get("/batch/latest")
     async def batch():
@@ -244,7 +302,8 @@ def create_app(config=None, *, fixture=False):
             fixture_settings = json.loads(case.read_text(encoding="utf-8-sig"))["model"]
             cfg.update({key: value for key, value in fixture_settings.items() if key != "capacity_kw"})
         content = await asyncio.to_thread(
-            lambda: archive(make_bundle(cfg, run_id, mode, data, metrics=runtime_metrics(mode, data)))
+            lambda: archive(make_bundle(cfg, run_id, mode, data, provenance=data.get("_provenance"),
+                                         metrics=runtime_metrics(mode, data, cloud.config["energy_tolerance_kwh"])))
         )
         return Response(content, media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="{run_id.replace(":", "_")}.zip"'})

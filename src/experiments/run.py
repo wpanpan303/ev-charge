@@ -78,6 +78,9 @@ def run_matrix(config, *, fixture, strategies=None, ratios=(1.0, 0.8, 0.6),
                with_scenarios=False, adapter=None, reference_peak=None):
     if not ratios or any(not math.isfinite(ratio) or ratio < 0 for ratio in ratios):
         raise ValueError("Supply finite nonnegative capacity ratios")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+    batch_id = f"batch_{stamp}_{uuid4().hex[:8]}"
+    reference_result = reference_config = None
     if fixture:
         mode, reference = "fixture", "fixture_asap"
         policies = strategies or ("fixture_share", "fixture_edf")
@@ -89,14 +92,21 @@ def run_matrix(config, *, fixture, strategies=None, ratios=(1.0, 0.8, 0.6),
     else:
         mode, reference = "real", "asap"
         policies = strategies or ("equal_share", "edf", "rolling_lp")
+        if not set(policies) <= {"equal_share", "edf", "rolling_lp"}:
+            raise ValueError("Real batch uses equal_share, edf and rolling_lp; ASAP is the separate reference")
+        if adapter is None:
+            from src.experiments.real_adapter import RealReplayAdapter
+            adapter = RealReplayAdapter(config)
+            reference_config = dict(config, strategy=reference, enforce_site_cap=False,
+                                    capacity_ratio=None, scenario=None, scenario_parameters=None)
+            reference_result = adapter(reference_config, f"{batch_id}_01")
+            reference_peak = reference_result["metrics"]["peak_power_kw"]
         if not callable(adapter) or reference_peak is None or not math.isfinite(reference_peak) or reference_peak <= 0:
             raise ValueError("Real mode needs an approved replay adapter and development ASAP peak")
         if with_scenarios:
             raise ValueError("Fixture fault scenarios use artificial events; define real scenarios in the approved adapter")
         peak = reference_peak
     scenarios = SCENARIOS if with_scenarios else {}
-    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
-    batch_id = f"batch_{stamp}_{uuid4().hex[:8]}"
     jobs = [(reference, None, None)]
     jobs.extend((name, ratio, None) for name in dict.fromkeys(policies) for ratio in dict.fromkeys(ratios))
     jobs.extend((name, ratios[0], scenario) for name in dict.fromkeys(policies) for scenario in scenarios)
@@ -107,7 +117,11 @@ def run_matrix(config, *, fixture, strategies=None, ratios=(1.0, 0.8, 0.6),
         run_config = dict(config, strategy=name, capacity_kw=capacity, capacity_ratio=ratio,
                           enforce_site_cap=ratio is not None, scenario=scenario,
                           scenario_parameters=scenarios.get(scenario))
-        result = adapter(run_config, run_id)
+        if index == 1 and reference_result is not None:
+            run_config, result = reference_config, reference_result
+            capacity = run_config["capacity_kw"]
+        else:
+            result = adapter(run_config, run_id)
         if not fixture and (not result.get("cohort") or not result.get("provenance") or not result.get("metrics")):
             raise ValueError("Real adapter must supply frozen cohort, provenance and metrics")
         if fixture:
@@ -121,7 +135,20 @@ def run_matrix(config, *, fixture, strategies=None, ratios=(1.0, 0.8, 0.6),
                         "scenario": scenario, "metrics": result["metrics"]})
     path = config["paths"]["runs_dir"] / f"{batch_id}_summary.json"
     temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"data_mode": mode, "runs": summary}, ensure_ascii=False, indent=2),
+    figure_name = f"{batch_id}_satisfaction.svg"
+    if mode == "real":
+        from src.experiments.figures import bar_chart_svg
+        groups = [f"{ratio:g} × ASAP峰值" for ratio in dict.fromkeys(ratios)]
+        values = {name: [next((row["metrics"]["satisfaction_percent"] for row in summary
+                              if row["strategy"] == name and row["capacity_ratio"] == ratio), None)
+                         for ratio in dict.fromkeys(ratios)] for name in dict.fromkeys(policies)}
+        (path.parent / figure_name).write_text(bar_chart_svg(
+            groups, values, title="真实历史样本：三种有序充电策略电量满足率",
+            subtitle="同一队列、同一A设备模型与B网关；ASAP仅作独立无约束参考"), encoding="utf-8")
+    temporary.write_text(json.dumps({"data_mode": mode, "batch_id": batch_id,
+                                     "reference_peak_kw": peak, "runs": summary,
+                                     "comparison_figure": figure_name if mode == "real" else None},
+                                    ensure_ascii=False, indent=2, allow_nan=False),
                          encoding="utf-8")
     temporary.replace(path)
     return path
