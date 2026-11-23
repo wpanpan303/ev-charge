@@ -17,78 +17,122 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from uuid import uuid4
 
-API = "http://127.0.0.1:8000"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.common.config import load_config  # noqa: E402
 
 
 def parse(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if moment.utcoffset() is None:
+        raise ValueError("仿真时刻必须带时区，例如 2019-05-02T07:00:00Z")
+    return moment.astimezone(timezone.utc)
 
 
-def get_state(timeout: float = 5.0) -> dict:
-    with urllib.request.urlopen(f"{API}/state", timeout=timeout) as response:
+def get_state(api: str, timeout: float = 5.0) -> dict:
+    with urllib.request.urlopen(f"{api}/state", timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
 
 
-def post_pause() -> dict:
-    body = json.dumps({"request_id": f"demo-limit-{uuid4().hex}"}).encode("utf-8")
+def post_pause(api: str, run_id: str, poll: float) -> dict:
+    body = json.dumps({"run_id": run_id, "request_id": f"demo-limit-{uuid4().hex}"}).encode("utf-8")
     request = urllib.request.Request(
-        f"{API}/runs/pause", data=body, method="POST",
+        f"{api}/runs/pause", data=body, method="POST",
         headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=10) as response:
-        return json.loads(response.read().decode("utf-8"))
+    deadline = time.monotonic() + 10
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            with urllib.request.urlopen(request, timeout=min(2, remaining)) as response:
+                result = json.loads(response.read().decode("utf-8"))
+                if response.status != 202:
+                    return result
+        except urllib.error.HTTPError as exc:
+            if exc.code != 503:
+                raise
+        except OSError:
+            pass
+        time.sleep(min(poll, max(0, deadline - time.monotonic())))
+    raise TimeoutError("10 秒内未收到边缘暂停回执")
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--hours", type=float, default=24.0,
-                        help="从运行起点算起跑多少仿真小时（默认 24）")
+                        help="从首次读到运行时间起计多少仿真小时（默认 24）")
     parser.add_argument("--until", default=None,
                         help="绝对仿真时刻（UTC ISO），给了就忽略 --hours")
     parser.add_argument("--poll", type=float, default=1.5, help="轮询间隔秒")
     parser.add_argument("--quiet", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if not math.isfinite(args.poll) or args.poll <= 0:
+        parser.error("--poll 必须为正数")
+    if args.until is None and (not math.isfinite(args.hours) or args.hours <= 0):
+        parser.error("--hours 必须为正数")
+    try:
+        target = parse(args.until) if args.until else None
+        duration = timedelta(hours=args.hours) if target is None else None
+        config = load_config()["api"]
+    except (OSError, ValueError, OverflowError) as exc:
+        parser.error(str(exc))
+    api = f"http://{config['host']}:{config['port']}"
 
     if not args.quiet:
         print(f"等待运行开始……（目标：{'绝对 ' + args.until if args.until else f'{args.hours:g} 仿真小时'}）",
               flush=True)
 
-    start = None
     run_id = None
-    target = parse(args.until) if args.until else None
 
     while True:
         try:
-            state = get_state()
+            state = get_state(api)
         except (urllib.error.URLError, OSError):
             # 云端还没起来，继续等
             time.sleep(args.poll)
             continue
 
-        snapshot = state.get("snapshot")
-        if not state.get("run_id") or not snapshot:
+        current_run_id = state.get("run_id")
+        status = state.get("status")
+        if run_id and (current_run_id != run_id or status == "finished"):
+            print("所监视的运行已结束或已切换，停止自动暂停。", file=sys.stderr)
+            return 1
+        report = state.get("execution") or state.get("snapshot")
+        if status not in {"started", "resumed", "paused"} or not current_run_id or not report:
             time.sleep(args.poll)
             continue
 
-        moment = parse(snapshot["sim_time_utc"])
-        if start is None:
-            start = moment
-            run_id = state["run_id"]
-            target = target or (start + timedelta(hours=args.hours))
+        moment = parse(report["sim_time_utc"])
+        if run_id is None:
+            run_id = current_run_id
+            if target is None:
+                target = moment + duration
             if not args.quiet:
-                print(f"运行已开始：run_id={run_id}  起点={start.isoformat()}  目标={target.isoformat()}",
+                print(f"运行已开始：run_id={run_id}  起点={moment.isoformat()}  目标={target.isoformat()}",
                       flush=True)
 
         if moment >= target:
-            result = post_pause()
-            print(f"已在仿真时刻 {moment.isoformat()} 自动暂停（目标 {target.isoformat()}）", flush=True)
-            print(f"暂停结果：{json.dumps(result, ensure_ascii=False)}", flush=True)
+            if status == "paused":
+                print(f"运行已暂停（目标 {target.isoformat()}）", flush=True)
+                return 0
+            try:
+                result = post_pause(api, run_id, args.poll)
+            except OSError as exc:
+                print(f"暂停失败：{exc}", file=sys.stderr)
+                return 1
+            if result.get("accepted") is not True:
+                print(f"边缘未确认暂停：{result.get('reason', '未知原因')}", file=sys.stderr)
+                return 1
+            print(f"达到目标时刻 {target.isoformat()}，边缘已确认自动暂停。", flush=True)
             return 0
 
         if not args.quiet:
