@@ -198,6 +198,14 @@ class CloudTests(unittest.TestCase):
             reports = get("/series", run_id=run_id)
             self.assertEqual(len({row["execution_seq"] for row in reports}), len(reports))
             self.assertTrue(any(row["capacity_kw"] == 2 and 0 < row["site_power_kw"] <= 2 for row in reports))
+            compact = get("/series", run_id=run_id, compact="true")
+            self.assertEqual(compact, [dict(
+                {key: row[key] for key in ("run_id", "execution_seq", "sim_time_utc", "site_power_kw", "capacity_kw")},
+                vehicles=[{"session_id": vehicle["session_id"]} for vehicle in row["vehicles"]],
+            ) for row in reports])
+            full_logs = get("/events", run_id=run_id)
+            self.assertEqual(get("/events", run_id=run_id, limit=2),
+                             {key: rows[-2:] for key, rows in full_logs.items()})
             response = requests.get(base + f"/runs/{run_id}/export", timeout=15)
             response.raise_for_status()
             with ZipFile(io.BytesIO(response.content)) as bundle:

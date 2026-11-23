@@ -156,3 +156,49 @@ def test_plan_window_explicit_cohort_is_frozen():
     assert cohort == ["b"]
     assert source == "explicit"
     assert run_end == "2019-05-01T10:00:00Z"
+
+
+def test_long_spanning_session_does_not_leave_orphan_events():
+    """窗口起点前已结束的会话必须整段排除，否则 UNPLUG 会变成孤儿事件。
+
+    场景：一个会话在窗口开始前 5 天就接入、窗口开始后才拔枪（背景负载）；
+    另一个会话在窗口开始前就结束了。后者不能把 UNPLUG 留在事件流里。
+    """
+    from src.edge.integration import plan_window
+
+    def plugin(session, at):
+        return {"event_type": "PLUGIN", "effective_at": at, "session_id": session,
+                "station_id": session, "payload": {}, "source_record_index": 0,
+                "event_id": f"{session}:P", "schema_version": 1, "sequence": 1}
+
+    def unplug(session, at):
+        return {"event_type": "UNPLUG", "effective_at": at, "session_id": session,
+                "station_id": session, "payload": {}, "source_record_index": 0,
+                "event_id": f"{session}:U", "schema_version": 1, "sequence": 2}
+
+    rows = [
+        # 长停：05-03 接入，05-08 拔枪（窗口从 05-08 开始 → 它是背景负载）
+        plugin("long", "2019-05-03T10:00:00Z"),
+        unplug("long", "2019-05-08T15:00:00Z"),
+        # 早结束：05-06 接入、05-06 拔枪（窗口开始前就结束了）
+        plugin("early", "2019-05-06T08:00:00Z"),
+        unplug("early", "2019-05-06T12:00:00Z"),
+        # 窗口内到达
+        plugin("inwin", "2019-05-08T09:00:00Z"),
+        unplug("inwin", "2019-05-08T18:00:00Z"),
+    ]
+
+    selected, sim_start, run_end, cohort, source, info = plan_window(
+        rows, "2019-05-08T07:00:00Z", "2019-05-09T07:00:00Z")
+
+    # 仿真从长停车的接入时刻开始
+    assert sim_start == "2019-05-03T10:00:00Z"
+    # 每个 UNPLUG 都必须有对应的 PLUGIN，不能有孤儿事件
+    plugged = {event["session_id"] for event in selected if event["event_type"] == "PLUGIN"}
+    unplugged = {event["session_id"] for event in selected if event["event_type"] == "UNPLUG"}
+    assert unplugged <= plugged, f"孤儿 UNPLUG: {unplugged - plugged}"
+    # 早结束的会话整段被排除
+    assert "early" not in {event["session_id"] for event in selected}
+    assert cohort == ["inwin"]
+    assert info["background_session_count"] == 1
+    assert info["relevant_session_count"] == 2

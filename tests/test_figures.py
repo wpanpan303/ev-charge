@@ -2,6 +2,7 @@
 import re
 
 from src.experiments.figures import bar_chart_svg, step_line_svg
+from src.experiments.records import exported_power_svg
 
 
 def test_bar_chart_is_wellformed_and_contains_labels():
@@ -45,6 +46,29 @@ def test_step_line_draws_capacity_reference_line():
 def test_step_line_handles_empty_points():
     svg = step_line_svg([], title="空", capacity_kw=6.0)
     assert "无数据" in svg
+
+
+def test_step_line_can_show_changes_to_station_capacity():
+    svg = step_line_svg([(0.0, 4.0), (0.5, 2.0)], title="调容",
+                        capacity_points=[(0.0, 6.0), (0.5, 2.0)])
+
+    assert "站点容量（虚线）" in svg
+    assert len(re.findall(r"<path", svg)) == 2
+    assert "stroke-dasharray" in svg
+
+
+def test_exported_power_uses_latest_execution_at_each_simulated_instant(monkeypatch):
+    rendered = {}
+    monkeypatch.setattr("src.experiments.records.step_line_svg",
+                        lambda points, **options: rendered.update(points=points, **options))
+    reports = [
+        {"sim_time_utc": "2019-05-01T09:00:00+00:00", "execution_seq": 2, "site_power_kw": 4.0, "capacity_kw": 6.0},
+        {"sim_time_utc": "2019-05-01T10:00:00Z", "execution_seq": 3, "site_power_kw": 2.0, "capacity_kw": 3.0},
+        {"sim_time_utc": "2019-05-01T09:00:00Z", "execution_seq": 1, "site_power_kw": 0.0, "capacity_kw": 6.0},
+    ]
+    exported_power_svg([], reports, strategy="rolling_lp", mode="real")
+    assert rendered["points"] == [(0.0, 4.0), (1.0, 2.0)]
+    assert rendered["capacity_points"] == [(0.0, 6.0), (1.0, 3.0)]
 
 
 def test_labels_are_html_escaped():

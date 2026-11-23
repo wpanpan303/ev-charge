@@ -131,7 +131,8 @@ class BrokerTests(unittest.TestCase):
         self.assertIn("端口已被占用", error.getvalue())
 
     def test_missing_executable_does_not_write_or_probe(self):
-        with patch.object(broker, "_check_port_available") as probe:
+        with patch.object(broker, "resolve_mosquitto", side_effect=RuntimeError("Mosquitto missing")), \
+                patch.object(broker, "_check_port_available") as probe:
             with self.assertRaises(RuntimeError):
                 broker._run_broker(self.config)
         probe.assert_not_called()

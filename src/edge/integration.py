@@ -322,8 +322,8 @@ def plan_window(events: list[dict[str, Any]], window_start: str, window_end: str
         session_id for session_id, connected_at in plugins.items()
         if connected_at < start and unplugs.get(session_id, end) > start
     ]
-    sim_start = min((plugins[session_id] for session_id in background), default=start)
-
+    # sim_start 要等 run_end 定了再算：既要覆盖背景负载的接入时刻，
+    # 也要覆盖队列尾部仍在到达的竞争车辆。
     if cohort_session_ids is not None:
         cohort = [str(value) for value in cohort_session_ids]
         source = "explicit"
@@ -337,8 +337,20 @@ def plan_window(events: list[dict[str, Any]], window_start: str, window_end: str
                       if session_id in unplugs]
     run_end = max([end, *cohort_unplugs]) if cohort_unplugs else end
 
+    # 只保留与本窗口有关的会话：背景负载 + 窗口内到达 + 尾部竞争车辆。
+    # 窗口开始前就已结束的会话必须整段排除，否则它们的 UNPLUG 会变成
+    # "没有 PLUGIN 的孤儿事件"，A 的引擎会报"事件没有匹配的当前会话和插口"。
+    relevant = set(background)
+    relevant.update(
+        session_id for session_id, connected_at in plugins.items()
+        if start <= connected_at <= run_end)
+    if not relevant:
+        raise ValueError("窗口内没有任何会话，请检查 --window-start/--window-end")
+    sim_start = min(plugins[session_id] for session_id in relevant)
+
     selected = [event for event in events
-                if sim_start <= parse_time(event["effective_at"]) <= run_end]
+                if event["session_id"] in relevant
+                and sim_start <= parse_time(event["effective_at"]) <= run_end]
     if not selected:
         raise ValueError("窗口内没有任何事件，请检查 --window-start/--window-end")
 
@@ -350,6 +362,7 @@ def plan_window(events: list[dict[str, Any]], window_start: str, window_end: str
         "sim_start_utc": utc(sim_start),
         "run_end_utc": utc(run_end),
         "background_session_count": len(background),
+        "relevant_session_count": len(relevant),
         "cohort_size": len(cohort),
         "cohort_source": source,
         "unfinished_cohort_count": len(unfinished),

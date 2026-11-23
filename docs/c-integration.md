@@ -4,8 +4,8 @@
 
 先按README准备项目`.venv`、锁定依赖和`tools/mosquitto/mosquitto.exe`及其依赖文件。
 双击根目录`start_demo.cmd`，输入1使用真实历史会话，输入2使用人工三车验收。
-启动器会依次启动自己的本机Mosquitto、C云端、唯一设备执行器及Streamlit，
-所有端口均读取统一配置；无需另开一个broker。全部就绪后自动打开看板。
+启动器按统一配置复用已有的本机 Mosquitto 监听，或在端口空闲时启动 Mosquitto。
+随后启动 C 云端、设备执行器和 Streamlit，通过健康检查后自动打开看板。
 
 命令行可明确指定模式：
 

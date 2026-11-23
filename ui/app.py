@@ -1,6 +1,8 @@
 """Streamlit presents the FastAPI state and forwards operations through HTTP."""
 import math
 import sys
+from dataclasses import dataclass, replace
+from time import monotonic
 from uuid import uuid4
 
 import requests
@@ -8,9 +10,20 @@ import streamlit as st
 
 from src.common.config import load_config
 from src.common.entrypoint import check_only_main
-from src.experiments.records import power_figure
+from src.experiments.records import exported_power_svg
 from ui.a_components import vehicle_rows
 from ui import components_b
+
+
+@dataclass(frozen=True)
+class DashboardData:
+    state: dict | None
+    health: dict
+    series: list
+    logs: dict
+    metrics: dict
+    batch: dict | None
+    api_down: bool = False
 
 
 def render_page():
@@ -27,6 +40,18 @@ def render_page():
     def send(path, label, run_id=None, **options):
         st.session_state.pending = (path, label, {"run_id": run_id, "request_id": uuid4().hex, **options})
         st.session_state.result = None
+        st.session_state.control_feedback_path = path
+        st.session_state.control_sent_on_click = True
+        poll_control()
+
+    def submit_capacity(run_id, input_key):
+        send("/site/capacity", "调整容量", run_id, capacity_kw=st.session_state[input_key])
+
+    def submit_outage(run_id, input_key):
+        send("/site/cloud-link", "注入断云", run_id, duration_sim_seconds=st.session_state[input_key])
+
+    def cancel_wait():
+        st.session_state.pending = None
 
     def poll_control():
         pending = st.session_state.get("pending")
@@ -39,49 +64,126 @@ def render_page():
                 return
             response.raise_for_status()
             result = response.json()
-            st.session_state.result = (result["accepted"], f"{label} · {result['reason']}")
+            message = f"{label} · {result['reason']}"
+            if result["accepted"]:
+                if path == "/site/capacity":
+                    message = f"边缘已将站点容量调整为 {body['capacity_kw']:g} kW。"
+                elif path == "/site/cloud-link":
+                    message = f"边缘已确认断云，持续 {body['duration_sim_seconds']} 仿真秒。"
+            st.session_state.result = (result["accepted"], message)
         except (requests.ConnectionError, requests.Timeout):
             return
         except requests.RequestException as exc:
             st.session_state.result = (False, f"{label} · {exc}")
         st.session_state.pending = None
 
-    @st.fragment(run_every=config["dashboard"]["refresh_wall_seconds"])
-    def dashboard():
+    def show_control_feedback():
+        if pending := st.session_state.get("pending"):
+            st.info(f"等待边缘确认 · {pending[1]}")
+            st.button("停止等待", on_click=cancel_wait)
+        if result := st.session_state.get("result"):
+            (st.success if result[0] else st.error)(result[1])
+
+    def show_batch_comparison(data_mode, latest):
+        with st.expander("电量满足率 · 策略对比", expanded=True):
+            if latest is None:
+                st.info("批量结果暂时无法读取。")
+                return
+            if latest.get("data_mode") != data_mode:
+                return
+            rows = []
+            for run in latest.get("runs", []):
+                if run.get("capacity_ratio") is None or run.get("scenario"):
+                    continue
+                if data_mode == "real" and run.get("strategy") not in {"equal_share", "edf", "rolling_lp"}:
+                    continue
+                metrics = run["metrics"]
+                satisfaction = metrics.get("satisfaction_percent")
+                if satisfaction is None and metrics.get("service_ratio") is not None:
+                    satisfaction = metrics["service_ratio"] * 100
+                rows.append(dict(metrics, run_id=run["run_id"], strategy=run["strategy"],
+                                 capacity_kw=run["capacity_kw"], satisfaction_percent=satisfaction))
+            if rows:
+                components_b.render_comparison_chart(rows, st=st)
+                st.caption("真实历史样本" if data_mode == "real" else "人工三车样例")
+            else:
+                st.info("当前数据模式尚无可比较的批量结果。")
+
+    def read_dashboard(previous):
         try:
             health = get("/health")
             state = get("/state")
-            run_id = state["run_id"]
-            series = get("/series", run_id=run_id) if run_id else []
-            logs = get("/events", run_id=run_id) if run_id else {}
-            st.session_state.cached = (state, series, logs)
-            st.session_state.cached_health = health
-            api_down = False
+            state.pop("journal_through_seq", None)
         except requests.RequestException:
-            api_down = True
-            st.warning("云端 API 连接中断，数据可能陈旧。")
-            if "cached" not in st.session_state:
-                return
-            state, series, logs = st.session_state.cached
-            health = st.session_state.get("cached_health", {})
-            run_id = state["run_id"]
+            failures = st.session_state.get("dashboard_status_failures", 0) + 1
+            st.session_state.dashboard_status_failures = failures
+            if previous is None or previous.state is None:
+                return DashboardData(None, {}, [], {}, {}, None, api_down=True)
+            if failures < 2:
+                return previous
+            return replace(previous, metrics={}, api_down=True)
+        st.session_state.dashboard_status_failures = 0
 
+        run_id = state["run_id"]
+        same_run = previous is not None and previous.state is not None and previous.state["run_id"] == run_id
+        series = previous.series if same_run else []
+        logs = previous.logs if same_run else {}
         metrics = {}
-        if run_id and not api_down:
+        if run_id:
+            try:
+                series = get("/series", run_id=run_id, compact="true")
+            except requests.RequestException:
+                pass
+            try:
+                logs = {key: rows[-25:] for key, rows in get("/events", run_id=run_id, limit=25).items()}
+            except requests.RequestException:
+                pass
             try:
                 metrics = get("/metrics", run_id=run_id)
             except requests.RequestException:
                 # 指标接口暂不可用时留空，不用功率积分或旧缓存补一个看似精确的值。
                 pass
-        if not api_down:
+        same_mode = previous is not None and previous.state is not None and previous.state.get("data_mode") == state.get("data_mode")
+        batch = previous.batch if same_mode else None
+        if not same_mode or monotonic() >= st.session_state.get("dashboard_batch_due", 0):
+            try:
+                batch = get("/batch/latest")
+            except requests.RequestException:
+                pass
+            st.session_state.dashboard_batch_due = monotonic() + 5
+        return DashboardData(state, health, series, logs, metrics, batch)
+
+    @st.fragment(run_every=config["dashboard"]["refresh_wall_seconds"])
+    def refresh_dashboard():
+        # The timer owns no visible elements, so unchanged polls leave the page in place.
+        sent_on_click = st.session_state.pop("control_sent_on_click", False)
+        if st.session_state.pop("dashboard_repaint_pending", False):
+            return
+        previous = st.session_state.get("dashboard_data")
+        control_before = (st.session_state.get("pending"), st.session_state.get("result"))
+        if not sent_on_click and previous is not None and not previous.api_down:
             poll_control()
+        control_after = (st.session_state.get("pending"), st.session_state.get("result"))
+        data = read_dashboard(previous)
+        if data != previous or control_after != control_before:
+            st.session_state.dashboard_data = data
+            if previous is not None:
+                st.session_state.dashboard_repaint_pending = True
+                st.rerun()
+
+    def dashboard(data):
+        state, health, series, logs, metrics = data.state, data.health, data.series, data.logs, data.metrics
+        api_down = data.api_down
+        if api_down:
+            st.warning("云端 API 连接中断，数据可能陈旧。")
+        if state is None:
+            return
+        run_id = state["run_id"]
         pending = st.session_state.get("pending")
-        if pending:
-            st.info(f"等待边缘确认 · {pending[1]}")
-            if st.button("停止等待"):
-                st.session_state.pending = None
-        if result := st.session_state.get("result"):
-            (st.success if result[0] else st.error)(result[1])
+        config_feedback = st.session_state.get("control_feedback_path") in {"/site/capacity", "/site/cloud-link"}
+        with st.container():
+            if not config_feedback:
+                show_control_feedback()
         if not state["edge_online"]:
             st.warning("边缘心跳中断，当前数据可能陈旧。")
 
@@ -133,18 +235,27 @@ def render_page():
         st.caption(f"{label} · {run_id or '等待运行'} · {report.get('sim_time_utc', snapshot.get('sim_time_utc', '—'))}"
                    f" · {mode or '—'}")
         if not (snapshot or report):
+            if not api_down:
+                show_batch_comparison(data_mode, data.batch)
             return
         capacity = report.get("capacity_kw", snapshot.get("capacity_kw", 0))
-        with st.expander("运行配置"):
+        with st.container(border=True, key="run_configuration"):
+            st.subheader("运行配置")
             left, right = st.columns(2)
+            capacity_key = f"capacity_kw_{run_id}"
+            duration_key = f"outage_duration_{run_id}"
             with left.form("capacity"):
-                desired = st.number_input("容量 (kW)", min_value=0.0, value=float(capacity))
-                if st.form_submit_button("调整容量", disabled=disabled or not active):
-                    send("/site/capacity", "调容", run_id, capacity_kw=desired)
+                st.number_input("容量 (kW)", min_value=0.0, value=float(capacity), key=capacity_key)
+                st.form_submit_button("调整容量", disabled=disabled or not active,
+                                      on_click=submit_capacity, args=(run_id, capacity_key))
             with right.form("link"):
-                duration = st.number_input("模拟断云（仿真秒）", min_value=1, max_value=86400, value=600)
-                if st.form_submit_button("注入断云", disabled=disabled or not active):
-                    send("/site/cloud-link", "断云", run_id, duration_sim_seconds=duration)
+                st.number_input("模拟断云（仿真秒）", min_value=1, max_value=86400, value=600, key=duration_key)
+                st.form_submit_button("注入断云", disabled=disabled or not active,
+                                      on_click=submit_outage, args=(run_id, duration_key))
+            if config_feedback:
+                show_control_feedback()
+            if status == "paused":
+                st.caption("回放暂停时，断云时长在继续运行后按仿真时钟推进。")
 
         # 只用已发生报告分配本次run稳定的匿名标签，不在UI侧推算总电量。
         observed = {}
@@ -178,19 +289,21 @@ def render_page():
             st.caption("累计交付量正在等待完整的设备执行/离站结算记录或指标接口恢复；"
                        "页面不重积分功率、不读取历史最终电量、不填造累计值。")
         formal = metrics.get("formal_metrics", {})
-        if isinstance(formal, dict) and formal.get("status") == "available":
-            with st.expander("B正式指标 · 已结算会话"):
-                st.caption("当前仅统计已经收到离站结算的会话；运行尚未结束时，这些值不代表完整日期实验结论。")
-                values = st.columns(3)
-                for column, title, key, suffix in (
-                    (values[0], "需求电量满足率", "satisfaction_percent", "%"),
-                    (values[1], "车辆完成率", "completion_percent", "%"),
-                    (values[2], "未满足电量", "total_unmet_kwh", " kWh"),
-                ):
-                    value = formal.get(key)
-                    column.metric(title, f"{value:.2f}{suffix}" if isinstance(value, (int, float)) else "—")
+        if isinstance(formal, dict) and formal.get("status") == "available" and metrics.get("closed_session_count"):
+            st.subheader("B 指标 · 已离站会话")
+            meta = {"strategy": strategy, "data_mode": data_mode}
+            capacities = {row["capacity_kw"] for row in series}
+            if len(capacities) <= 1:
+                meta["capacity_kw"] = capacity
+            if series:
+                meta["window"] = {"window_start_utc": series[0]["sim_time_utc"], "run_end_utc": series[-1]["sim_time_utc"]}
+            components_b.render_satisfaction_cards(formal, meta, st=st)
+            if len(capacities) > 1:
+                st.caption(f"运行期间容量范围 {min(capacities):g}–{max(capacities):g} kW")
+        if not api_down:
+            show_batch_comparison(data_mode, data.batch)
         if series:
-            st.plotly_chart(power_figure(series), width="stretch")
+            st.image(exported_power_svg([], series, strategy=strategy, mode=label), width="stretch")
         st.subheader("车辆")
         if report:
             try:
@@ -208,37 +321,10 @@ def render_page():
         events, acks, commands = st.tabs(["事件", "执行回执", "计划"])
         for tab, field in ((events, "events"), (acks, "acks"), (commands, "commands")):
             with tab:
-                st.dataframe(logs.get(field, [])[-25:][::-1], hide_index=True, width="stretch")
+                st.dataframe(logs.get(field, [])[::-1], hide_index=True, width="stretch")
 
-        with st.expander("批量策略对比"):
-            if api_down:
-                return
-            try:
-                latest = get("/batch/latest")
-            except requests.RequestException:
-                st.info("批量结果暂时无法读取。")
-                return
-            rows = [row for row in latest.get("runs", []) if row.get("capacity_ratio") is not None and not row.get("scenario")]
-            if data_mode == "real":
-                # 真实模式只展示正式B策略，人工fixture结果不能混进真实对比表。
-                rows = [row for row in rows if row.get("strategy") in {"equal_share", "edf", "rolling_lp", "asap", "asap_reference"}]
-            if not rows:
-                st.info("当前数据模式尚无可展示的批量策略比较结果。完成正式批量运行后，此处自动读取API结果。")
-                return
-            st.caption("三种受限策略使用同一设备模型；ASAP仅为无站级容量限制的独立参考。数值来自本次数据模式的批量产物。")
-            comparison = [dict(row["metrics"], run_id=row["run_id"],
-                               strategy=row["strategy"], capacity_kw=row["capacity_kw"])
-                          for row in rows]
-            components_b.render_comparison_chart(comparison, st=st)
-            st.dataframe([{"策略": strategy_names.get(row["strategy"], row["strategy"]), "容量 (kW)": row["capacity_kw"],
-                           "需求满足率 (%)": row["metrics"].get("satisfaction_percent"),
-                           "车辆完成率 (%)": row["metrics"].get("completion_percent"),
-                           "未满足电量 (kWh)": row["metrics"].get("total_unmet_kwh"),
-                           "峰值 (kW)": row["metrics"].get("peak_power_kw", row["metrics"].get("peak_kw")),
-                           "削峰比例 (%)": row["metrics"].get("peak_reduction_percent")} for row in rows],
-                         hide_index=True, width="stretch")
-
-    dashboard()
+    refresh_dashboard()
+    dashboard(st.session_state.dashboard_data)
 
 
 if __name__ == "__main__":
