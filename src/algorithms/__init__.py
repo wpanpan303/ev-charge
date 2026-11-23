@@ -25,6 +25,7 @@ from src.algorithms.adapter import as_strategy_view, to_algorithm_view
 from src.algorithms.edf import schedule_edf
 from src.algorithms.equal_share import schedule_equal_share
 from src.algorithms.rolling_lp import schedule_rolling_lp
+from src.algorithms.auto import schedule_auto
 from src.algorithms.unconstrained import schedule_unconstrained
 
 
@@ -34,15 +35,16 @@ STRATEGIES: dict[str, Callable[..., dict[str, float]]] = {
     "edf": schedule_edf,
     "rolling_lp": schedule_rolling_lp,
     "asap": schedule_unconstrained,
+    "auto": schedule_auto,
 }
 
 STRATEGY_NAMES: tuple[str, ...] = tuple(STRATEGIES)
 
 # 需要站级容量约束的策略；asap 明确是无约束参考（第10章）。
-RESTRICTED_STRATEGIES: tuple[str, ...] = ("equal_share", "edf", "rolling_lp")
+RESTRICTED_STRATEGIES: tuple[str, ...] = ("equal_share", "edf", "rolling_lp", "auto")
 
 # 接受额外关键字参数的策略，其余策略传 options 视为调用错误。
-_ACCEPTS_OPTIONS = {"rolling_lp"}
+_ACCEPTS_OPTIONS = {"rolling_lp", "auto"}
 
 
 def _as_view(snapshot: Any) -> dict[str, Any]:
