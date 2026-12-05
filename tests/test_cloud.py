@@ -191,6 +191,8 @@ class CloudTests(unittest.TestCase):
                 page = streamlit_testing.AppTest.from_file(config["project_root"] / "ui/app.py").run(timeout=12)
             self.assertFalse(page.exception)
             self.assertEqual(page.title[0].value, "园区充电调度")
+            self.assertEqual([heading.value for heading in page.subheader], ["充电站仿真"])
+            self.assertFalse(page.metric)
             control("/runs/finish", run_id)
             journal = folder / "journal" / f"run_{run_id}.jsonl"
             await_value(lambda: get("/state", run_id=run_id)["journal_through_seq"]
@@ -203,6 +205,17 @@ class CloudTests(unittest.TestCase):
                 {key: row[key] for key in ("run_id", "execution_seq", "sim_time_utc", "site_power_kw", "capacity_kw")},
                 vehicles=[{"session_id": vehicle["session_id"]} for vehicle in row["vehicles"]],
             ) for row in reports])
+            rows = get("/database/tables/records", run_id=run_id, kind="execution", limit=2)
+            self.assertEqual(rows["total"], len(reports))
+            self.assertEqual([row["seq"] for row in rows["rows"]],
+                             [row["execution_seq"] for row in reports[-2:]][::-1])
+            self.assertEqual(rows["rows"][0]["vehicle_count"], len(reports[-1]["vehicles"]))
+            self.assertNotIn("payload", rows["columns"])
+            second = get("/database/tables/records", run_id=run_id, kind="execution", limit=2, page=2)
+            self.assertEqual(second["page"], 2)
+            self.assertLess(second["rows"][0]["seq"], rows["rows"][-1]["seq"])
+            controls = get("/database/tables/controls", run_id=run_id)
+            self.assertTrue(any(row["action"] == "finish" and row["status"] == "confirmed" for row in controls["rows"]))
             full_logs = get("/events", run_id=run_id)
             self.assertEqual(get("/events", run_id=run_id, limit=2),
                              {key: rows[-2:] for key, rows in full_logs.items()})

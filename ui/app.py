@@ -13,6 +13,10 @@ from src.common.entrypoint import check_only_main
 from src.experiments.records import exported_power_svg
 from ui.a_components import vehicle_rows
 from ui import components_b
+from ui.database_view import render_database
+from ui.free_scenario_view import render_free_scenario
+from ui.power_view import render_power
+from ui.station_view import render_station
 
 
 @dataclass(frozen=True)
@@ -29,8 +33,25 @@ class DashboardData:
 def render_page():
     config = load_config()
     api = f"http://{config['api']['host']}:{config['api']['port']}"
-    st.set_page_config(page_title="园区充电调度", layout="wide")
-    st.title("园区充电调度")
+    st.set_page_config(page_title="园区充电调度", layout="wide", initial_sidebar_state="expanded")
+    st.html("""
+        <style>
+        .st-key-dashboard_header {
+            padding: 1.15rem 1.45rem;
+            border: 1px solid #35596b;
+            border-radius: 17px;
+            background: linear-gradient(115deg, #10283b 5%, #12374b 62%, #15535b);
+        }
+        .st-key-dashboard_header h1 { color: #eef6f8; font-size: clamp(1.65rem, 3.7vw, 2.65rem); }
+        .st-key-dashboard_metrics [data-testid="stMetric"] {
+            padding: .75rem 1rem;
+            border: 1px solid var(--st-border-color, #879cac66);
+            border-radius: 12px;
+        }
+        </style>
+    """)
+    with st.container(key="dashboard_header"):
+        st.title("园区充电调度")
 
     def get(path, **params):
         response = requests.get(api + path, params=params, timeout=2)
@@ -109,7 +130,7 @@ def render_page():
             else:
                 st.info("当前数据模式尚无可比较的批量结果。")
 
-    def read_dashboard(previous):
+    def read_dashboard(previous, *, detailed):
         try:
             health = get("/health")
             state = get("/state")
@@ -127,13 +148,17 @@ def render_page():
         run_id = state["run_id"]
         same_run = previous is not None and previous.state is not None and previous.state["run_id"] == run_id
         series = previous.series if same_run else []
-        logs = previous.logs if same_run else {}
-        metrics = {}
         if run_id:
             try:
                 series = get("/series", run_id=run_id, compact="true")
             except requests.RequestException:
                 pass
+        if not detailed:
+            return DashboardData(state, health, series, {}, {}, None)
+
+        logs = previous.logs if same_run else {}
+        metrics = {}
+        if run_id:
             try:
                 logs = {key: rows[-25:] for key, rows in get("/events", run_id=run_id, limit=25).items()}
             except requests.RequestException:
@@ -154,45 +179,40 @@ def render_page():
         return DashboardData(state, health, series, logs, metrics, batch)
 
     @st.fragment(run_every=config["dashboard"]["refresh_wall_seconds"])
-    def refresh_dashboard():
+    def refresh_dashboard(cache_key, *, detailed):
         # The timer owns no visible elements, so unchanged polls leave the page in place.
         sent_on_click = st.session_state.pop("control_sent_on_click", False)
-        if st.session_state.pop("dashboard_repaint_pending", False):
+        repaint_key = f"{cache_key}_repaint_pending"
+        if st.session_state.pop(repaint_key, False):
             return
-        previous = st.session_state.get("dashboard_data")
+        previous = st.session_state.get(cache_key)
         control_before = (st.session_state.get("pending"), st.session_state.get("result"))
         if not sent_on_click and previous is not None and not previous.api_down:
             poll_control()
         control_after = (st.session_state.get("pending"), st.session_state.get("result"))
-        data = read_dashboard(previous)
+        data = read_dashboard(previous, detailed=detailed)
         if data != previous or control_after != control_before:
-            st.session_state.dashboard_data = data
+            st.session_state[cache_key] = data
             if previous is not None:
-                st.session_state.dashboard_repaint_pending = True
+                st.session_state[repaint_key] = True
                 st.rerun()
 
-    def dashboard(data):
-        state, health, series, logs, metrics = data.state, data.health, data.series, data.logs, data.metrics
-        api_down = data.api_down
-        if api_down:
+    def show_service_status(data):
+        if data.api_down:
             st.warning("云端 API 连接中断，数据可能陈旧。")
-        if state is None:
-            return
-        run_id = state["run_id"]
-        pending = st.session_state.get("pending")
-        config_feedback = st.session_state.get("control_feedback_path") in {"/site/capacity", "/site/cloud-link"}
-        with st.container():
-            if not config_feedback:
-                show_control_feedback()
-        if not state["edge_online"]:
+        if data.state and not data.state["edge_online"]:
             st.warning("边缘心跳中断，当前数据可能陈旧。")
 
+    def run_controls(state, *, api_down, export=False):
+        run_id = state["run_id"]
+        pending = st.session_state.get("pending")
         disabled = bool(api_down or pending or not state["edge_online"])
         status = state["status"]
         active = bool(run_id and status != "finished"
                       and (not state["edge_run_known"] or state["edge_run_id"] == run_id))
-        controls = st.columns(4)
-        controls[0].button("开始运行", on_click=send, args=("/runs/start", "开始"), disabled=disabled or active)
+        controls = st.columns(4 if export else 3)
+        controls[0].button("开始运行", type="primary", on_click=send, args=("/runs/start", "开始"),
+                           disabled=disabled or active)
         if status == "paused":
             controls[1].button("继续", on_click=send, args=("/runs/pause?resume=true", "继续", run_id),
                                disabled=disabled)
@@ -201,9 +221,54 @@ def render_page():
                                disabled=disabled or not active)
         controls[2].button("结束", on_click=send, args=("/runs/finish", "结束", run_id),
                            disabled=disabled or not active)
-        if run_id and not api_down:
+        if export and run_id and not api_down:
             controls[3].link_button("导出运行包", f"{api}/runs/{run_id}/export")
+        return disabled, active
 
+    def vehicle_aliases(run_id, reports, current_vehicles):
+        # 只用已发生报告分配本次运行的稳定匿名标签。
+        alias_groups = st.session_state.setdefault("a_vehicle_aliases_by_run", {})
+        aliases = alias_groups.setdefault(run_id, {})
+        ordered = sorted((row for row in reports if row and row.get("run_id") == run_id),
+                         key=lambda row: row["execution_seq"])
+        for vehicles in [*(row.get("vehicles", []) for row in ordered), current_vehicles]:
+            for vehicle in vehicles:
+                session_id = vehicle["session_id"]
+                if session_id not in aliases:
+                    aliases[session_id] = f"vehicle{len(aliases) + 1:03d}"
+        return aliases
+
+    def simulation(data):
+        show_service_status(data)
+        if data.state is None:
+            render_station({}, {}, {}, {}, stale=True)
+            return
+        state = data.state
+        show_control_feedback()
+        run_controls(state, api_down=data.api_down)
+        label = {"real": "ACN-Data 真实历史会话回放", "fixture": "人工三车验收"}.get(
+            state.get("data_mode"), "数据模式待确认")
+        st.caption(label)
+        snapshot, report = state["snapshot"] or {}, state["execution"] or {}
+        current_vehicles = report.get("vehicles", snapshot.get("vehicles", []))
+        try:
+            aliases = vehicle_aliases(state["run_id"], [*data.series, report], current_vehicles)
+            render_station(state, report, snapshot, aliases, stale=data.api_down or not state["edge_online"])
+        except (KeyError, TypeError, ValueError):
+            st.error("车辆数据字段与仿真接口不匹配，请检查设备报告版本。")
+
+    def dashboard(data):
+        st.subheader("运行看板")
+        state, health, series, logs, metrics = data.state, data.health, data.series, data.logs, data.metrics
+        api_down = data.api_down
+        show_service_status(data)
+        if state is None:
+            return
+        run_id, status = state["run_id"], state["status"]
+        config_feedback = st.session_state.get("control_feedback_path") in {"/site/capacity", "/site/cloud-link"}
+        if not config_feedback:
+            show_control_feedback()
+        disabled, active = run_controls(state, api_down=api_down, export=True)
         snapshot = state["snapshot"] or {}
         report = state["execution"] or {}
         data_mode = state.get("data_mode")
@@ -239,6 +304,24 @@ def render_page():
                 show_batch_comparison(data_mode, data.batch)
             return
         capacity = report.get("capacity_kw", snapshot.get("capacity_kw", 0))
+        current_vehicles = report.get("vehicles", snapshot.get("vehicles", []))
+        delivered = metrics.get("delivered_energy_kwh")
+        exact = (metrics.get("energy_is_exact") is True and not isinstance(delivered, bool)
+                 and isinstance(delivered, (int, float)) and math.isfinite(delivered) and delivered >= 0)
+        with st.container(key="dashboard_metrics"):
+            cards = st.columns(4)
+            power = report.get("site_power_kw")
+            cards[0].metric("实际总功率 (kW)", f"{power:g}" if power is not None else "—")
+            cards[1].metric("站点容量 (kW)", f"{capacity:g}")
+            cards[2].metric("当前连接车辆", len(current_vehicles))
+            cards[3].metric("累计模型交付 (kWh)", f"{delivered:.3f}" if exact else "—")
+        if exact:
+            closed = metrics.get("closed_session_count", 0)
+            st.caption(f"累计值由云端指标接口提供，含已结算离站的{closed}个会话和当前车辆实际执行记录；"
+                       "车辆离站不会从总量扣除。这是模型交付电量，不是电池SOC。")
+        else:
+            st.caption("累计交付量正在等待完整的设备执行/离站结算记录或指标接口恢复；"
+                       "页面不重积分功率、不读取历史最终电量、不填造累计值。")
         with st.container(border=True, key="run_configuration"):
             st.subheader("运行配置")
             left, right = st.columns(2)
@@ -256,38 +339,6 @@ def render_page():
                 show_control_feedback()
             if status == "paused":
                 st.caption("回放暂停时，断云时长在继续运行后按仿真时钟推进。")
-
-        # 只用已发生报告分配本次run稳定的匿名标签，不在UI侧推算总电量。
-        observed = {}
-        reports = [row for row in [*series, report] if row and row.get("run_id") == run_id]
-        for recorded in sorted(reports, key=lambda row: row["execution_seq"]):
-            for vehicle in recorded.get("vehicles", []):
-                observed[vehicle["session_id"]] = vehicle
-        alias_groups = st.session_state.setdefault("a_vehicle_aliases_by_run", {})
-        aliases = alias_groups.setdefault(run_id, {})
-        for session_id in observed:
-            if session_id not in aliases:
-                aliases[session_id] = f"vehicle{len(aliases) + 1:03d}"
-        current_vehicles = report.get("vehicles", snapshot.get("vehicles", []))
-        for vehicle in current_vehicles:
-            if vehicle["session_id"] not in aliases:
-                aliases[vehicle["session_id"]] = f"vehicle{len(aliases) + 1:03d}"
-        cards = st.columns(4)
-        power = report.get("site_power_kw")
-        cards[0].metric("实际总功率 (kW)", f"{power:g}" if power is not None else "—")
-        cards[1].metric("站点容量 (kW)", f"{capacity:g}")
-        cards[2].metric("当前连接车辆", len(current_vehicles))
-        delivered = metrics.get("delivered_energy_kwh")
-        exact = (metrics.get("energy_is_exact") is True and not isinstance(delivered, bool)
-                 and isinstance(delivered, (int, float)) and math.isfinite(delivered) and delivered >= 0)
-        cards[3].metric("累计模型交付 (kWh)", f"{delivered:.3f}" if exact else "—")
-        if exact:
-            closed = metrics.get("closed_session_count", 0)
-            st.caption(f"累计值由云端指标接口提供，含已结算离站的{closed}个会话和当前车辆实际执行记录；"
-                       "车辆离站不会从总量扣除。这是模型交付电量，不是电池SOC。")
-        else:
-            st.caption("累计交付量正在等待完整的设备执行/离站结算记录或指标接口恢复；"
-                       "页面不重积分功率、不读取历史最终电量、不填造累计值。")
         formal = metrics.get("formal_metrics", {})
         if isinstance(formal, dict) and formal.get("status") == "available" and metrics.get("closed_session_count"):
             st.subheader("B 指标 · 已离站会话")
@@ -307,6 +358,7 @@ def render_page():
         st.subheader("车辆")
         if report:
             try:
+                aliases = vehicle_aliases(run_id, [*series, report], current_vehicles)
                 rows = vehicle_rows(report, aliases=aliases)
                 st.dataframe([{"匿名车辆": row["vehicle"], "状态": row["state"],
                                "实际功率 (kW)": row["actual_power_kw"], "目标 (kWh)": row["target_energy_kwh"],
@@ -323,8 +375,45 @@ def render_page():
             with tab:
                 st.dataframe(logs.get(field, [])[::-1], hide_index=True, width="stretch")
 
-    refresh_dashboard()
-    dashboard(st.session_state.dashboard_data)
+    def simulation_page():
+        refresh_dashboard("simulation_data", detailed=False)
+        simulation(st.session_state.simulation_data)
+
+    def power_page():
+        refresh_dashboard("simulation_data", detailed=False)
+        data = st.session_state.simulation_data
+        show_service_status(data)
+        state = data.state or {}
+        report, snapshot = state.get("execution") or {}, state.get("snapshot") or {}
+        current_vehicles = (report or snapshot).get("vehicles", [])
+        try:
+            aliases = vehicle_aliases(state.get("run_id"), [*data.series, report], current_vehicles)
+            render_power(report, snapshot, aliases)
+        except (KeyError, TypeError, ValueError):
+            st.error("车辆数据字段与功率分配接口不匹配，请检查设备报告版本。")
+
+    def dashboard_page():
+        refresh_dashboard("dashboard_data", detailed=True)
+        dashboard(st.session_state.dashboard_data)
+
+    def database_page():
+        try:
+            current_run = get("/state").get("run_id")
+        except requests.RequestException:
+            current_run = None
+        render_database(get, current_run)
+
+    def free_scenario_page():
+        render_free_scenario(config)
+
+    page = st.navigation([
+        st.Page(simulation_page, title="充电站仿真", default=True),
+        st.Page(free_scenario_page, title="自由仿真", url_path="free-simulation"),
+        st.Page(power_page, title="功率分配", url_path="power"),
+        st.Page(dashboard_page, title="运行看板", url_path="dashboard"),
+        st.Page(database_page, title="数据记录", url_path="database"),
+    ])
+    page.run()
 
 
 if __name__ == "__main__":

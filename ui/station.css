@@ -1,0 +1,79 @@
+.station {
+  --ink: #e8f2f7;
+  --muted: #a3b9c8;
+  --line: #335064;
+  --charging: #49dac6;
+  --queued: #f3bf6b;
+  --waiting: #9eb7cf;
+  --met: #91e2a3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
+  gap: .85rem;
+  color: var(--ink);
+  font: inherit;
+}
+.station-view, .station-inspector {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #112b3c;
+  overflow: hidden;
+}
+.station-view { position: relative; min-width: 0; background: radial-gradient(ellipse at 56% 46%, #284c62, #122c3d 72%); }
+.station-toolbar, .station-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem 1rem;
+  padding: .75rem 1rem;
+}
+.station-toolbar { justify-content: space-between; border-bottom: 1px solid var(--line); background: #10293b; }
+.station-feed { color: var(--muted); font-size: .875rem; }
+.station-camera { display: flex; gap: .32rem; flex-wrap: wrap; }
+.station-camera button, .station-vehicles {
+  background: #1b394c;
+  border: 1px solid #436073;
+  color: var(--ink);
+  border-radius: 7px;
+  font: inherit;
+  font-size: .875rem;
+  min-height: 34px;
+}
+.station-camera button { cursor: pointer; min-width: 34px; padding: .22rem .65rem; }
+.station-camera button:hover, .station-camera button[aria-pressed="true"] { background: #214c59; border-color: var(--charging); }
+.station-camera button:focus-visible, .station-vehicles:focus-visible { outline: 2px solid var(--charging); outline-offset: 2px; }
+.station canvas { width: 100%; height: clamp(270px, 33vw, 435px); display: block; cursor: grab; touch-action: pan-y; }
+.station canvas.rotating { cursor: grabbing; }
+.station-overlay { position: absolute; pointer-events: none; top: 50%; left: 50%; translate: -50% -50%; color: var(--ink); }
+.station-overlay:not(:empty) { background: #0d2434ed; padding: .45rem .8rem; border: 1px solid var(--line); border-radius: 8px; text-align: center; }
+.station-legend { background: #10293b; color: var(--muted); font-size: .875rem; border-top: 1px solid var(--line); }
+.station-legend span { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+.station-legend i { width: .58rem; height: .58rem; border-radius: 2px; }
+.station-legend .charging { background: var(--charging); }
+.station-legend .queued { background: var(--queued); }
+.station-legend .waiting { background: var(--waiting); }
+.station-legend .met { background: var(--met); }
+.station-inspector { padding: 1rem; }
+.station-heading, .station-identity, .station-progress-label, .station dl div {
+  display: flex; align-items: baseline; justify-content: space-between; gap: .5rem;
+}
+.station-heading > strong { font-size: 1.06rem; }
+.station-count, .station-inspector label span, .station-values span, .station-progress-label, .station dt {
+  color: var(--muted); font-size: .875rem;
+}
+.station-inspector label { display: block; margin: .85rem 0 1rem; }
+.station-vehicles { display: block; width: 100%; margin-top: .3rem; padding: .25rem .6rem; }
+.station-identity { flex-wrap: wrap; min-height: 1.65rem; }
+.station-identity strong, .station-values strong, .station-progress-label strong, .station dd { font-variant-numeric: tabular-nums; }
+.station-identity span { font-size: .875rem; color: var(--vehicle-status, var(--muted)); }
+.station-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; margin: .65rem 0 .9rem; }
+.station-values div { padding: .55rem; border: 1px solid var(--line); border-radius: 8px; background: #163346; }
+.station-values strong { display: block; margin-top: .12rem; font-size: 1rem; }
+.station progress { display: block; width: 100%; height: .55rem; accent-color: var(--charging); margin: .36rem 0 .9rem; }
+.station progress[hidden] { display: none; }
+.station dl { margin: 0; }
+.station dl div { border-top: 1px solid var(--line); padding: .5rem 0; }
+.station dd { margin: 0; text-align: right; font-size: .875rem; }
+.station-empty { color: var(--muted); margin: 1rem 0 0; }
+@media (max-width: 760px) {
+  .station { grid-template-columns: minmax(0, 1fr); }
+}

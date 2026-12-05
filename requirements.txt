@@ -2,7 +2,7 @@
 # 复现本机环境请使用已生成的 requirements-lock.txt。
 fastapi
 uvicorn
-streamlit
+streamlit>=1.51
 plotly
 pandas
 numpy
@@ -14,3 +14,4 @@ requests
 PyYAML
 tzdata
 pytest
+pybullet-arm64==3.2.8

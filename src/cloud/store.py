@@ -25,6 +25,30 @@ CREATE TABLE IF NOT EXISTS journal_progress (
 );
 """
 
+TABLE_VIEWS = {
+    "runs": ("run_id, data_mode, created_at", "created_at DESC, run_id DESC"),
+    "records": (
+        """run_id, kind, seq,
+        json_extract(payload, '$.sim_time_utc') AS sim_time_utc,
+        json_extract(payload, '$.event_type') AS event_type,
+        json_extract(payload, '$.site_power_kw') AS site_power_kw,
+        json_extract(payload, '$.capacity_kw') AS capacity_kw,
+        json_array_length(payload, '$.vehicles') AS vehicle_count""",
+        "seq DESC, run_id DESC, kind, identity DESC",
+    ),
+    "controls": (
+        """run_id, request_id, json_extract(request, '$.action') AS action,
+        json_extract(request, '$.capacity_kw') AS capacity_kw,
+        json_extract(request, '$.duration_sim_seconds') AS duration_sim_seconds,
+        CASE json_extract(result, '$.accepted') WHEN 1 THEN 'confirmed'
+            WHEN 0 THEN 'rejected' ELSE 'pending' END AS status,
+        json_extract(result, '$.reason') AS reason""",
+        "rowid DESC",
+    ),
+    "journal": ("run_id, seq", "seq DESC, run_id DESC"),
+    "journal_progress": ("run_id, through_seq", "through_seq DESC, run_id DESC"),
+}
+
 
 def encode(payload):
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, allow_nan=False)
@@ -60,6 +84,24 @@ class Store:
     def latest_run(self):
         row = self.db.execute("SELECT run_id FROM runs ORDER BY created_at DESC LIMIT 1").fetchone()
         return row[0] if row else None
+
+    def table_page(self, table, *, run_id, kind, page, limit):
+        columns, order = TABLE_VIEWS[table]
+        filters, params = [], []
+        if run_id is not None:
+            filters.append("run_id = ?")
+            params.append(run_id)
+        if table == "records" and kind is not None:
+            filters.append("kind = ?")
+            params.append(kind)
+        where = " WHERE " + " AND ".join(filters) if filters else ""
+        count = self.db.execute(f"SELECT COUNT(*) FROM {table}{where}", params).fetchone()[0]
+        page = min(page, max(1, (count + limit - 1) // limit))
+        cursor = self.db.execute(f"SELECT {columns} FROM {table}{where} ORDER BY {order} LIMIT ? OFFSET ?",
+                                 (*params, limit, (page - 1) * limit))
+        names = [column[0] for column in cursor.description]
+        return {"total": count, "page": page, "limit": limit, "columns": names,
+                "rows": [dict(zip(names, row)) for row in cursor]}
 
     def put(self, kind, identity, seq, payload, data_mode):
         run_id = payload["run_id"]

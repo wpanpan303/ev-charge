@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse, Response
 from src.cloud.messages import Ack, Control, ControlAck, ControlRequest, Event, Execution, Heartbeat, ID, Session
 from src.cloud.mqtt import Bus
 from src.cloud.scheduling import build_plan, scheduler
-from src.cloud.store import Store
+from src.cloud.store import Store, TABLE_VIEWS
 from src.common.config import config_summary, load_config
 from src.common.schemas import PublicSnapshot, utc_time
 from src.experiments.records import archive, make_bundle
@@ -270,6 +270,18 @@ def create_app(config=None, *, fixture=False):
     async def state(run_id: ID | None = None):
         cloud = app.state.cloud
         return await cloud.read(lambda store: cloud.state(run_id, store=store))
+
+    @app.get("/database/tables/{table}")
+    async def database_table(table: str, run_id: ID | None = None, kind: str | None = None,
+                             page: Annotated[int, Query(ge=1)] = 1,
+                             limit: Annotated[int, Query(ge=1, le=100)] = 25):
+        if table not in TABLE_VIEWS:
+            raise HTTPException(status_code=404, detail="Unknown table")
+        if kind is not None and (table != "records" or kind not in RECORDS):
+            raise HTTPException(status_code=422, detail="Unknown record kind")
+        return await app.state.cloud.read(
+            lambda store: store.table_page(table, run_id=run_id, kind=kind, page=page, limit=limit)
+        )
 
     @app.get("/series")
     async def series(run_id: ID, compact: bool = False):
