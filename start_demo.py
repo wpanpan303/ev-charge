@@ -106,7 +106,7 @@ def _wait_health(config, mode, workers):
 
 def _preflight(config, mode, *, broker_running=False):
     try:
-        for module in ("paho.mqtt.client", "cvxpy", "fastapi", "uvicorn", "streamlit"):
+        for module in ("paho.mqtt.client", "cvxpy", "fastapi", "uvicorn"):
             importlib.import_module(module)
     except (ImportError, OSError) as exc:
         raise RuntimeError("项目依赖无法载入，请在此电脑按requirements-lock.txt安装并完成环境自检。"
@@ -271,17 +271,16 @@ def main(argv=None):
         launch("云端API", cloud, python=True)
         launch("唯一设备执行器", edge, python=True)
         _wait_health(config, mode, workers)
-        dashboard = config["dashboard"]
-        launch("Streamlit看板", ["-m", "streamlit", "run", "ui/app.py", "--server.address", dashboard["host"],
-                                  "--server.port", str(dashboard["port"]), "--server.headless", "true", "--browser.gatherUsageStats", "false"], python=True)
-        _wait_port(dashboard["host"], dashboard["port"], workers, "Streamlit看板")
-        url = f"http://{dashboard['host']}:{dashboard['port']}"
-        print(f"\n全部服务已就绪。模式：{mode}\n看板：{url}\n数据库：{database}\n本次日志：{folder}\n"
-              "请保持此终端打开；在页面点击开始。按Ctrl+C结束本次演示并清理本启动器创建的服务。", flush=True)
+        url = "http://localhost:5173"
+        print(f"\n全部服务已就绪。模式：{mode}\n后端 API：http://{config['api']['host']}:{config['api']['port']}\n"
+              f"数据库：{database}\n本次日志：{folder}\n"
+              "请保持此终端打开。界面请另开一个终端运行 start_web.cmd（Vue 正式版，默认 5173）；\n"
+              "若 5173 被占用，用 cd web && npm run dev -- --port 5180。\n"
+              "按 Ctrl+C 结束本次演示并清理本启动器创建的服务。", flush=True)
         if args.open_browser:
             import webbrowser
             if not webbrowser.open(url):
-                print("浏览器未自动打开，请手动打开上方看板地址。", flush=True)
+                print(f"浏览器未自动打开，请手动打开 {url}（先确保 start_web.cmd 已运行）。", flush=True)
         while True:
             _children_alive(workers)
             sleep(.25)
