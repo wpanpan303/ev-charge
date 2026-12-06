@@ -66,6 +66,19 @@ def source_card(health):
         downloaded = source.get("downloaded_at_utc")
         if downloaded:
             rows.append(("下载时间（实时）", downloaded[:19].replace("T", " "), "UTC"))
+        pass
+    if mode == "synthetic" and source:
+        digest = source.get("events_sha256") or kit.MISSING
+        rows += [
+            ("数据模式", "模拟场景（synthetic）", "按固定随机种子生成，同一份配置可完全复现"),
+            ("场景", source.get("profile_label") or source.get("profile") or kit.MISSING,
+             source.get("profile") or ""),
+            ("随机种子", str(source.get("seed", kit.MISSING)), "同种子同天数 → 事件哈希相同"),
+            ("天数", str(source.get("days", kit.MISSING)), "天"),
+            ("模拟会话数", str(source.get("session_count", kit.MISSING)), "每个会话含接入/申报/拔枪三个事件"),
+            ("事件哈希（前 12 位）", digest[:12], digest),
+            ("时区", source.get("timezone") or "Asia/Shanghai", "页面仿真时间已按该时区显示"),
+        ]
     return rows
 
 

@@ -186,6 +186,8 @@ def render(ctx):
         else:
             st.caption(f"数据模式：{kit.DATA_MODES.get(batch.get('data_mode'), batch.get('data_mode'))} · "
                        f"批次 {kit.short(batch.get('batch_id') or batch.get('id') or '', 19)} · 满足率 = min(交付, 目标) 之和 ÷ 目标之和")
+            if batch.get("data_mode") == "synthetic":
+                st.caption("当前批量结果按事件哈希匹配当前模拟场景：种子或天数一变，旧批量结果会自动隐藏。")
             choice = st.segmented_control("容量档", ["全部"] + [f"{ratio:g} 倍" for ratio, _, _ in groups],
                                           default="全部", label_visibility="collapsed")
             shown = groups if choice in {None, "全部"} else [group for group in groups if f"{group[0]:g} 倍" == choice]

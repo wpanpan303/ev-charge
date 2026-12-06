@@ -7,6 +7,7 @@ from time import monotonic
 import requests
 import streamlit as st
 
+from ui import kit
 from ui.kit import epoch, thin
 
 SLOW_TTL_ACTIVE = 10.0
@@ -44,6 +45,9 @@ class Live:
     api_down: bool = False
 
 
+
+BEIJING_OFFSET_SECONDS = 8 * 3600
+
 def is_active(state):
     """运行进行中（started/resumed）才需要每秒重读曲线。"""
     return bool(state) and state.get("status") in {"started", "resumed"}
@@ -61,6 +65,11 @@ def read_live(api, previous, *, now):
             return Live({}, None, [], None, api_down=True)
         return previous if failures < 2 else replace(previous, api_down=True)
     st.session_state.live_failures = 0
+    source = health.get("data_source") or {}
+    if health.get("data_mode") == "synthetic":
+        kit.set_display_offset(BEIJING_OFFSET_SECONDS)
+    else:
+        kit.set_display_offset(0.0)
     run_id = state.get("run_id")
     same_run = previous is not None and previous.state is not None and previous.state.get("run_id") == run_id
     series = previous.series if same_run and not is_active(state) else []

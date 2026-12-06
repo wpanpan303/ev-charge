@@ -46,7 +46,8 @@ STRATEGIES = {
 }
 MODES = {"CLOUD": ("云端调度", "green"), "FALLBACK": ("边缘接管", "amber"), "RESYNC": ("恢复同步", "blue")}
 STATUS_LABELS = {"started": "进行中", "resumed": "进行中", "paused": "已暂停", "finished": "已结束"}
-DATA_MODES = {"real": "真实历史回放", "fixture": "人工三车验收"}
+DATA_MODES = {"real": "真实历史回放", "fixture": "人工三车验收",
+              "synthetic": "模拟场景（合成需求）"}
 
 SANS = '"MiSans","HarmonyOS Sans SC","Source Han Sans SC","Noto Sans SC","PingFang SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif'
 MONO = '"IBM Plex Mono","JetBrains Mono","Cascadia Code","SF Mono",Consolas,monospace'
@@ -94,13 +95,26 @@ def epoch(iso):
     return moment.timestamp()
 
 
+_DISPLAY_OFFSET_SECONDS = 0.0
+
+
+def set_display_offset(seconds: float) -> None:
+    """设置仿真时间的显示偏移（模拟场景按北京时间生成，需要 +8h）。"""
+    global _DISPLAY_OFFSET_SECONDS
+    _DISPLAY_OFFSET_SECONDS = float(seconds or 0.0)
+
+
+def display_offset() -> float:
+    return _DISPLAY_OFFSET_SECONDS
+
+
 def clock(value, seconds=False):
     """仿真时间统一按 UTC 显示为 MM-DD HH:MM[:SS]；接受 ISO 字符串或 Unix 秒。"""
     if isinstance(value, str):
         value = epoch(value)
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return MISSING
-    moment = datetime.fromtimestamp(value, UTC)
+    moment = datetime.fromtimestamp(value + _DISPLAY_OFFSET_SECONDS, UTC)
     return moment.strftime("%m-%d %H:%M:%S" if seconds else "%m-%d %H:%M")
 
 
