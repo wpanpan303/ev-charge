@@ -9,25 +9,108 @@ import logging
 import math
 from pathlib import Path
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 import cvxpy as cp
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
 
 from src.cloud.messages import Ack, Control, ControlAck, ControlRequest, Event, Execution, Heartbeat, ID, Session
 from src.cloud.mqtt import Bus
 from src.cloud.scheduling import build_plan, scheduler
 from src.cloud.store import Store, TABLE_VIEWS
 from src.common.config import config_summary, load_config
-from src.common.schemas import PublicSnapshot, utc_time
+from src.algorithms import RESTRICTED_STRATEGIES
+from src.algorithms import schedule as solve_plan
+from src.common.schemas import PublicSnapshot, PublicVehicle, utc_time
 from src.experiments.records import archive, make_bundle
 from ui.components_b import load_metrics
 from src.experiments.online_metrics import formal_runtime_metrics
 
 logger = logging.getLogger(__name__)
 RECORDS = ("snapshot", "execution", "command", "ack", "event", "session", "solver")
+
+SCENARIO_STRATEGIES = tuple(name for name in RESTRICTED_STRATEGIES)
+SCENARIO_STATES = ("WAITING", "QUEUED", "CHARGING", "TARGET_MET")
+
+
+class ScenarioVehicleIn(BaseModel):
+    """自由仿真的单个会话：只要后端求解所需的公开字段。"""
+    session_id: ID
+    remaining_kwh: float = Field(ge=0)
+    steps_left: int = Field(ge=0)
+    max_power_kw: float = Field(gt=0)
+    state: Literal["WAITING", "QUEUED", "CHARGING", "TARGET_MET"] = "QUEUED"
+
+
+class ScenarioPlanRequest(BaseModel):
+    """自由仿真的求解请求：容量 + 策略 + 当前在站会话。"""
+    capacity_kw: float = Field(ge=0)
+    strategy: str
+    step_seconds: int = Field(default=60, ge=10, le=3600)
+    vehicles: list[ScenarioVehicleIn] = Field(default_factory=list)
+
+
+def scenario_snapshot(request: ScenarioPlanRequest, now: str) -> PublicSnapshot | None:
+    """把请求投影成一份公开快照；没有可调度会话时返回 None。"""
+    vehicles = []
+    for index, item in enumerate(request.vehicles):
+        if item.state in ("WAITING", "TARGET_MET") or item.remaining_kwh <= 0:
+            continue
+        depart = datetime.fromtimestamp(
+            datetime.fromisoformat(now.replace("Z", "+00:00")).timestamp()
+            + max(1, item.steps_left) * request.step_seconds, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        vehicles.append(PublicVehicle(
+            session_id=item.session_id, station_id=f"P{index + 1:02d}",
+            connection_time_utc=now, target_energy_kwh=item.remaining_kwh,
+            delivered_energy_kwh=0.0, requested_departure_utc=depart,
+            max_power_kw=item.max_power_kw,
+            state="QUEUED" if item.state == "CHARGING" else item.state))
+    if not vehicles:
+        return None
+    return PublicSnapshot(run_id="scenario", snapshot_seq=1, sim_time_utc=now,
+                          capacity_kw=request.capacity_kw,
+                          control_period_seconds=request.step_seconds,
+                          vehicles=tuple(vehicles))
+
+
+def clip_scenario_plan(request: ScenarioPlanRequest, plan: dict[str, float]) -> dict[str, float]:
+    """按容量、单车上限、剩余缺口裁剪；只保留可调度会话。"""
+    limits = {item.session_id: item for item in request.vehicles}
+    remaining_capacity = max(0.0, float(request.capacity_kw))
+    clipped: dict[str, float] = {}
+    for session_id, item in limits.items():
+        if item.state in ("WAITING", "TARGET_MET") or item.remaining_kwh <= 0:
+            continue
+        wanted = max(0.0, float(plan.get(session_id, 0.0)))
+        power = min(wanted, item.max_power_kw, remaining_capacity)
+        remaining_capacity -= power
+        if power <= 0.0:
+            continue          # 容量已分配完的车不进入计划，前端按 0 处理
+        clipped[session_id] = round(power, 6)
+    return clipped
+
+
+def solve_scenario_plan(request: ScenarioPlanRequest, *, solver=solve_plan) -> dict:
+    """无状态求解：不写库、不落事件、不产生 run；求解失败降级为 EDF 并标注。"""
+    if request.strategy not in SCENARIO_STRATEGIES:
+        raise ValueError(f"strategy 必须是 {SCENARIO_STRATEGIES} 之一")
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    snapshot = scenario_snapshot(request, now)
+    if snapshot is None:
+        return {"plan": {}, "used_fallback": False}
+    try:
+        plan = solver(request.strategy, snapshot)
+        used_fallback = False
+    except Exception:  # noqa: BLE001 - 求解失败必须降级而不是 500
+        logger.warning("scenario plan 求解失败，降级为 EDF：%s", request.strategy)
+        plan = solver("edf", snapshot)
+        used_fallback = True
+    return {"plan": clip_scenario_plan(request, plan or {}), "used_fallback": used_fallback}
+
+
 
 
 class Cloud:
@@ -305,6 +388,17 @@ def create_app(config=None, *, fixture=False):
         cloud = app.state.cloud
         mode, data = await fetch_records(cloud, run_id, kinds=("snapshot", "execution", "session", "solver", "ack"))
         return await asyncio.to_thread(runtime_metrics, mode, data, cloud.config["energy_tolerance_kwh"])
+
+    @app.post("/scenario/plan")
+    async def scenario_plan(request: ScenarioPlanRequest):
+        """自由仿真专用：给定会话与容量，返回每车 kW；纯函数，不触碰数据库。"""
+        try:
+            return await asyncio.to_thread(solve_scenario_plan, request)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - 求解器异常转 503，避免前端误判成缺数据
+            logger.exception("scenario plan 失败")
+            raise HTTPException(503, "求解器不可用，请稍后重试") from exc
 
     @app.get("/batch/latest")
     async def batch():
