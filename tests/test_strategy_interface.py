@@ -20,7 +20,7 @@ def snapshot():
 
 
 def test_all_documented_strategies_are_registered():
-    assert set(STRATEGY_NAMES) == {"equal_share", "edf", "rolling_lp", "asap"}
+    assert set(STRATEGY_NAMES) == {"equal_share", "edf", "rolling_lp", "asap", "auto"}
 
 
 def test_schedule_accepts_public_snapshot_and_view_identically():
