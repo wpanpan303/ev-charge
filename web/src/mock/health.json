@@ -1,0 +1,26 @@
+{
+ "broker": true,
+ "edge": true,
+ "database": true,
+ "solver": "CLARABEL",
+ "solver_available": true,
+ "strategy": "rolling_lp",
+ "strategy_available": true,
+ "strategy_error": null,
+ "data_mode": "real",
+ "data_source": {
+  "kind": "official_historical_sessions",
+  "source_url": "https://ev.caltech.edu/dataset.html",
+  "source_sha256": "7eb4075ae27c6c062008dfbfc97d4789fcf1fe8c9c33d3ed7b3929911b161d55",
+  "source_file": "acn_caltech_api_20261122.json",
+  "source_record_count": 36,
+  "query_window_utc": {
+   "end_utc": "2019-05-02T14:11:00Z",
+   "start_utc": "2019-05-01T14:11:00Z"
+  },
+  "acquisition": "official_API",
+  "page_count": 2,
+  "downloaded_at_utc": "2026-12-06T04:25:27.710989Z",
+  "pagination_complete": true
+ }
+}

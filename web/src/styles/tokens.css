@@ -1,0 +1,61 @@
+/* ============================================================
+   设计令牌 — 全部来自《UI评审与优化方案》§4，不新造语义色
+   配色：语义色只表状态；图表三系列色固定映射，两者不越界
+   ============================================================ */
+:root {
+  --canvas: #f6f7f9;
+  --surface: #ffffff;
+  --border: #e4e8ed;
+  --ink: #12181f;
+  --ink-2: #4a5563;
+
+  --ok: #16a34a;
+  --ok-bg: #ecfdf3;
+  --warn: #d97706;
+  --warn-bg: #fff7ea;
+  --danger: #dc2626;
+  --danger-bg: #fef2f2;
+  --info: #2563eb;
+  --info-bg: #eff5ff;
+  --muted: #94a3b8;
+
+  /* 图表系列色：固定映射，全站不变 */
+  --series-equal: #6b7a93;
+  --series-edf: #8b5cf6;
+  --series-lp: #0e5c57;
+  --capacity-line: #d9a5b3;
+  --grid-line: #e9edf1;
+
+  --radius: 12px;
+  --radius-sm: 10px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-2: 0 8px 24px rgba(16, 24, 40, 0.1);
+  --space-1: 8px;
+  --space-2: 12px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+
+  /* ---- 派生令牌（排版与骨架，非语义色） ---- */
+  --brand: var(--series-lp);
+  --brand-tint: #eef4f3;
+  --rail-w: 216px;
+  --topbar-h: 52px;
+  --statusbar-h: 46px;
+  --page-max: 1680px;
+
+  --font-ui: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans SC",
+    system-ui, -apple-system, sans-serif;
+  --font-num: "JetBrains Mono", "SF Mono", "Cascadia Mono", Consolas, ui-monospace,
+    "Microsoft YaHei", monospace;
+
+  /* 字号阶梯：11 / 13 / 15 / 24 / 40 */
+  --fs-micro: 11px;
+  --fs-body: 13px;
+  --fs-title: 15px;
+  --fs-metric: 24px;
+  --fs-hero: 40px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

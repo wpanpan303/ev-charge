@@ -1,0 +1,197 @@
+{
+ "run_id": "mock7f3a2c1e9b5d4a06b8e1c2d3f4a5b6c7",
+ "data_mode": "mock",
+ "edge_online": true,
+ "stale": false,
+ "status": "running",
+ "edge_run_known": true,
+ "edge_run_id": null,
+ "mode": "CLOUD",
+ "snapshot": {
+  "capacity_kw": 60.0,
+  "control_period_seconds": 300,
+  "snapshot_seq": 503,
+  "sim_time_utc": "2019-05-01T15:56:58Z",
+  "vehicles": [
+   {
+    "session_id": "2_39_127_19_2019-05-01 15:39:18.925731",
+    "station_id": "2-39-78-100",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 15.197,
+    "target_energy_kwh": 26.1,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:10:00Z",
+    "connection_time_utc": "2019-05-01T09:05:00Z"
+   },
+   {
+    "session_id": "2_39_128_18_2019-05-01 15:19:15.333912",
+    "station_id": "2-39-78-107",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 18.388,
+    "target_energy_kwh": 34.6,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:13:00Z",
+    "connection_time_utc": "2019-05-01T10:09:00Z"
+   },
+   {
+    "session_id": "2_39_129_17_2019-05-01 14:43:41.837319",
+    "station_id": "2-39-78-114",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 16.184,
+    "target_energy_kwh": 27.1,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:16:00Z",
+    "connection_time_utc": "2019-05-01T11:13:00Z"
+   },
+   {
+    "session_id": "2_39_78_365_2019-05-01 15:32:15.698157",
+    "station_id": "2-39-78-121",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 11.852,
+    "target_energy_kwh": 21.3,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:19:00Z",
+    "connection_time_utc": "2019-05-01T12:17:00Z"
+   },
+   {
+    "session_id": "2_39_79_376_2019-05-01 15:29:01.581646",
+    "station_id": "2-39-78-128",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 20.75,
+    "target_energy_kwh": 29.3,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:22:00Z",
+    "connection_time_utc": "2019-05-01T09:21:00Z"
+   },
+   {
+    "session_id": "2_39_79_377_2019-05-01 15:55:40.240381",
+    "station_id": "2-39-78-135",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 8.744,
+    "target_energy_kwh": 19.7,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:25:00Z",
+    "connection_time_utc": "2019-05-01T10:25:00Z"
+   },
+   {
+    "session_id": "2_39_79_380_2019-05-01 15:25:54.888943",
+    "station_id": "2-39-78-142",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 14.057,
+    "target_energy_kwh": 19.6,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:28:00Z",
+    "connection_time_utc": "2019-05-01T11:29:00Z"
+   },
+   {
+    "session_id": "2_39_79_383_2019-05-01 15:53:46.975370",
+    "station_id": "2-39-78-149",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 9.23,
+    "target_energy_kwh": 30.5,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:31:00Z",
+    "connection_time_utc": "2019-05-01T12:33:00Z"
+   },
+   {
+    "session_id": "2_39_88_438_2019-05-01 15:56:57.816169",
+    "station_id": "2-39-78-156",
+    "state": "CHARGING",
+    "delivered_energy_kwh": 28.595,
+    "target_energy_kwh": 35.7,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:34:00Z",
+    "connection_time_utc": "2019-05-01T09:37:00Z"
+   },
+   {
+    "session_id": "2_39_91_437_2019-05-01 15:45:27.916726",
+    "station_id": "2-39-78-163",
+    "state": "QUEUED",
+    "delivered_energy_kwh": 6.076,
+    "target_energy_kwh": 29.8,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:37:00Z",
+    "connection_time_utc": "2019-05-01T10:41:00Z"
+   },
+   {
+    "session_id": "2_39_92_442_2019-05-01 15:43:14.131837",
+    "station_id": "2-39-78-170",
+    "state": "WAITING",
+    "delivered_energy_kwh": 1.118,
+    "target_energy_kwh": 20.8,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:40:00Z",
+    "connection_time_utc": "2019-05-01T11:45:00Z"
+   },
+   {
+    "session_id": "2_39_95_27_2019-05-01 15:35:21.813898",
+    "station_id": "2-39-78-177",
+    "state": "TARGET_MET",
+    "delivered_energy_kwh": 27.363,
+    "target_energy_kwh": 27.5,
+    "max_power_kw": 7.0,
+    "requested_departure_utc": "2019-05-01T20:43:00Z",
+    "connection_time_utc": "2019-05-01T12:49:00Z"
+   }
+  ]
+ },
+ "execution": {
+  "sim_time_utc": "2019-05-01T15:56:58Z",
+  "site_power_kw": 60.0,
+  "capacity_kw": 60.0,
+  "command_id": "6f26c60b03954c52a1889e66e16171cf",
+  "plan_version": 24,
+  "execution_seq": 72,
+  "vehicles": [
+   {
+    "session_id": "2_39_127_19_2019-05-01 15:39:18.925731",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_128_18_2019-05-01 15:19:15.333912",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_129_17_2019-05-01 14:43:41.837319",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_78_365_2019-05-01 15:32:15.698157",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_79_376_2019-05-01 15:29:01.581646",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_79_377_2019-05-01 15:55:40.240381",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_79_380_2019-05-01 15:25:54.888943",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_79_383_2019-05-01 15:53:46.975370",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_88_438_2019-05-01 15:56:57.816169",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_91_437_2019-05-01 15:45:27.916726",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_92_442_2019-05-01 15:43:14.131837",
+    "actual_power_kw": 5.0
+   },
+   {
+    "session_id": "2_39_95_27_2019-05-01 15:35:21.813898",
+    "actual_power_kw": 5.0
+   }
+  ]
+ },
+ "journal_through_seq": 214
+}

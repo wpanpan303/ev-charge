@@ -1,0 +1,76 @@
+{
+ "events": [
+  {
+   "event_seq": 1,
+   "event_type": "started",
+   "mode": "CLOUD",
+   "sim_time_utc": "2019-05-01T14:43:42Z",
+   "detail": "ACN 真实历史会话回放（仿真）；正式 B 策略驱动 A 设备模型",
+   "run_id": "mock7f3a2c1e9b5d4a06b8e1c2d3f4a5b6c7",
+   "schema_version": 1
+  },
+  {
+   "event_seq": 2,
+   "event_type": "plan_trimmed",
+   "mode": "CLOUD",
+   "sim_time_utc": "2019-05-01T15:20:22Z",
+   "detail": "求解结果合计 63.4 kW 超过站容量 60 kW，按优先级裁剪 3 条边",
+   "run_id": "mock7f3a2c1e9b5d4a06b8e1c2d3f4a5b6c7",
+   "schema_version": 1
+  },
+  {
+   "event_seq": 3,
+   "event_type": "plan_rejected",
+   "mode": "CLOUD",
+   "sim_time_utc": "2019-05-01T15:32:16Z",
+   "detail": "边缘节点拒绝指令：单桩功率 7.3 kW 超过申报上限 7.0 kW",
+   "run_id": "mock7f3a2c1e9b5d4a06b8e1c2d3f4a5b6c7",
+   "schema_version": 1
+  },
+  {
+   "event_seq": 4,
+   "event_type": "fallback",
+   "mode": "FALLBACK",
+   "sim_time_utc": "2019-05-01T15:39:19Z",
+   "detail": "云端心跳丢失超过 2 个控制周期，边缘节点接管，沿用最后一份计划",
+   "run_id": "mock7f3a2c1e9b5d4a06b8e1c2d3f4a5b6c7",
+   "schema_version": 1
+  },
+  {
+   "event_seq": 5,
+   "event_type": "resync",
+   "mode": "RESYNC",
+   "sim_time_utc": "2019-05-01T15:45:49Z",
+   "detail": "云端恢复通信，重新对齐执行状态后回到 CLOUD",
+   "run_id": "mock7f3a2c1e9b5d4a06b8e1c2d3f4a5b6c7",
+   "schema_version": 1
+  }
+ ],
+ "acks": [
+  {
+   "command_id": "9d1f3a7c2b6e4f80a1c3d5e7f9012345",
+   "accepted": true,
+   "reason": "ACCEPTED",
+   "sim_time_utc": "2019-05-01T15:29:18Z",
+   "actual_power_kw": {},
+   "snapshot_seq": 480
+  },
+  {
+   "command_id": "3b8e6d2a4c0f9e17b5a3d1c8e7f602fb",
+   "accepted": false,
+   "reason": "REJECTED_POWER_LIMIT",
+   "sim_time_utc": "2019-05-01T15:32:16Z",
+   "actual_power_kw": {},
+   "snapshot_seq": 482
+  },
+  {
+   "command_id": "c2a9f5e3b7d41860e9c4a2f6b8d30517",
+   "accepted": false,
+   "reason": "ACK_TIMEOUT",
+   "sim_time_utc": "2019-05-01T15:35:22Z",
+   "actual_power_kw": {},
+   "snapshot_seq": 495
+  }
+ ],
+ "commands": []
+}
