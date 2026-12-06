@@ -116,6 +116,21 @@ python -m pip install -r requirements-lock.txt
 python start_demo.py --fixture --open-browser
 ```
 
+## 两套界面怎么选（重要）
+
+仓库里同时有两套界面，**读的是同一个后端 API（127.0.0.1:8000），数据一致，只是外观和入口不同**：
+
+| 界面 | 启动方式 | 地址 | 说明 |
+| --- | --- | --- | --- |
+| **Vue 正式版**（浅色） | 双击根目录 start_web.cmd（或 cd web && npm run dev） | http://localhost:5173 | 汇报演示用这套；需要 Node 18+，且后端已在运行 |
+| Streamlit 版（深色九页） | 双击 start_demo.cmd | http://localhost:8501 | 自带后端/MQTT，一条命令起全套；适合现场调数据、看日志 |
+
+常见误解：
+- 跑 start_demo.cmd 打开的是**深色 Streamlit 版**，不是旧版本，也不是 Vue 版。要看 Vue 版请用 start_web.cmd；
+- Vue 版需要后端在跑：先 start_demo.cmd（或单独启动 API），再 start_web.cmd；
+- 5173 被其它项目占用时，用 
+pm run dev -- --port 5180，打开 http://localhost:5180。
+
 ### 前端（Vue）正式版界面
 
 仓库里的 `web/` 是另一套 Vue 3 + Vite 的正式版界面（同样九页，含 3D 车位场景、运行画像、场景编辑），需要 Node 18 以上：
