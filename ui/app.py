@@ -2,8 +2,10 @@
 import math
 import sys
 from dataclasses import dataclass, replace
+from datetime import datetime
 from time import monotonic
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import requests
 import streamlit as st
@@ -95,7 +97,7 @@ def render_page():
             for run in latest.get("runs", []):
                 if run.get("capacity_ratio") is None or run.get("scenario"):
                     continue
-                if data_mode == "real" and run.get("strategy") not in {"equal_share", "edf", "rolling_lp"}:
+                if data_mode in {"real", "synthetic"} and run.get("strategy") not in {"equal_share", "edf", "rolling_lp"}:
                     continue
                 metrics = run["metrics"]
                 satisfaction = metrics.get("satisfaction_percent")
@@ -105,9 +107,17 @@ def render_page():
                                  capacity_kw=run["capacity_kw"], satisfaction_percent=satisfaction))
             if rows:
                 components_b.render_comparison_chart(rows, st=st)
-                st.caption("真实历史样本" if data_mode == "real" else "人工三车样例")
+                labels = {"real": "真实历史样本", "fixture": "人工三车样例", "synthetic": "模拟数据 · 同一批车辆"}
+                st.caption(labels.get(data_mode, data_mode))
+                if data_mode == "synthetic":
+                    st.dataframe([{"策略": row["strategy"], "站点容量 (kW)": row["capacity_kw"],
+                                   "满足率 (%)": row["satisfaction_percent"],
+                                   "缺电量 (kWh)": row["total_unmet_kwh"],
+                                   "实际峰值 (kW)": row["peak_power_kw"]} for row in rows],
+                                 hide_index=True, width="stretch")
             else:
-                st.info("当前数据模式尚无可比较的批量结果。")
+                st.info("当前模拟场景尚无同一批车辆的批量结果，请按 README 运行策略对比。"
+                        if data_mode == "synthetic" else "当前数据模式尚无可比较的批量结果。")
 
     def read_dashboard(previous):
         try:
@@ -213,6 +223,9 @@ def render_page():
         elif data_mode == "fixture":
             label = "人工三车验收（fixture）"
             st.info("人工三车验收 · 用于核对控制链路和电量，不能作为真实站点的实验结论。")
+        elif data_mode == "synthetic":
+            label = "模拟数据（synthetic）"
+            st.info("模拟数据 · 车辆与需求按固定随机种子生成，用于场景演示和压力测试。")
         else:
             label = "数据模式待确认"
             st.warning("云端尚未确认数据模式，请勿将当前状态作为真实数据演示。")
@@ -225,6 +238,9 @@ def render_page():
         if state["data_mode"] == "real" and source.get("acquisition") == "official_API":
             st.caption(f"数据来源：Caltech ACN-Data 官方API · {source.get('source_record_count', '—')}个真实历史会话 · "
                        f"{source.get('page_count', '—')}页完整下载 · 来源哈希 {source.get('source_sha256', '')[:12]}")
+        if data_mode == "synthetic" and source:
+            st.caption(f"{source['profile_label']} · 种子 {source['seed']} · {source['days']} 天 · "
+                       f"{source['session_count']} 个模拟会话 · 事件哈希 {source['events_sha256'][:12]}")
         if health.get("strategy_available") is False:
             st.error("正式调度策略尚不可用，请检查B模块；页面不会把人工策略替换为真实结果。")
         mode = state.get("mode")
@@ -232,7 +248,11 @@ def render_page():
                       "FALLBACK": "边缘接管：云链路不可用，由本地受限策略继续执行。",
                       "RESYNC": "恢复同步：先上报当前状态，再补传已发生的历史记录。"}
         st.caption("最近上报的运行模式：" + (f"{mode} · {mode_notes[mode]}" if mode in mode_notes else "等待运行状态"))
-        st.caption(f"{label} · {run_id or '等待运行'} · {report.get('sim_time_utc', snapshot.get('sim_time_utc', '—'))}"
+        display_time = report.get("sim_time_utc", snapshot.get("sim_time_utc"))
+        if display_time and data_mode == "synthetic" and source:
+            local_time = datetime.fromisoformat(display_time).astimezone(ZoneInfo(source["timezone"]))
+            display_time = local_time.strftime("%m-%d %H:%M:%S（北京时间）")
+        st.caption(f"{label} · {run_id or '等待运行'} · {display_time or '—'}"
                    f" · {mode or '—'}")
         if not (snapshot or report):
             if not api_down:

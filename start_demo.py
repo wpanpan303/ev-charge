@@ -1,4 +1,4 @@
-"""启动本机broker、云端、唯一设备执行器和看板；真实/人工模式严格区分。"""
+"""启动本机 MQTT、云端、设备执行器和看板。"""
 from __future__ import annotations
 
 import argparse
@@ -13,6 +13,8 @@ import sys
 from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
+
+from src.data.synthetic import add_arguments, scenario_from_args, write_scenario
 
 
 ROOT = Path(__file__).resolve().parent
@@ -131,6 +133,14 @@ def _preflight(config, mode, *, broker_running=False):
             raise RuntimeError("真实模式准备失败：需要已审计的真实JSON/manifest/events及B的正式策略、EDF回退。"
                                f" 请先同步代码并重新清洗，或显式选择--fixture人工验收。详情：{exc}") from exc
         return executable, evidence
+    if mode == "synthetic":
+        from src.cloud.scheduling import scheduler
+        from src.edge.real_peer import check_formal_replay
+
+        check_formal_replay(config)
+        scheduler(config["strategy"])
+        scheduler("edf")
+        return executable, {"data_mode": mode}
     for name in ("three_cars.json", "three_cars_case.json"):
         if not (ROOT / "data/fixtures" / name).is_file():
             raise RuntimeError(f"人工验收文件缺失：data/fixtures/{name}，请先同步仓库。")
@@ -138,12 +148,15 @@ def _preflight(config, mode, *, broker_running=False):
 
 
 def _choose_mode():
-    print("\n请选择演示模式：\n  1 真实历史会话：要求真实数据及正式B策略就绪\n  2 人工三车验收：明确标为fixture，不作为真实实验结论")
+    choices = {"1": ("real", None), "2": ("fixture", None),
+               "3": ("synthetic", "morning-peak"), "4": ("synthetic", "workday")}
+    print("\n请选择演示模式：\n  1 真实历史会话\n  2 人工三车验收"
+          "\n  3 模拟数据 · 早高峰集中到达\n  4 模拟数据 · 普通工作日")
     while True:
-        answer = input("输入1或2后按回车：").strip()
-        if answer in {"1", "2"}:
-            return "real" if answer == "1" else "fixture"
-        print("请输入1或2，尚未启动任何服务。")
+        answer = input("输入1至4后按回车：").strip()
+        if answer in choices:
+            return choices[answer]
+        print("请输入1至4。")
 
 
 def _bootstrap(arguments):
@@ -174,12 +187,13 @@ def main(argv=None):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--real", dest="mode", action="store_const", const="real", help="真实历史数据+正式B策略，不自动降为人工")
     modes.add_argument("--fixture", dest="mode", action="store_const", const="fixture", help="明确标记的人工三车验收")
-    parser.add_argument("--choose-mode", action="store_true", help="交互选择1真实/2人工，供双击CMD使用")
+    add_arguments(parser, modes)
+    parser.add_argument("--choose-mode", action="store_true", help="交互选择演示模式，供双击CMD使用")
     parser.add_argument("--open-browser", action="store_true", help="全部服务就绪后打开本机看板")
     parser.add_argument("--step-wall", type=float, default=.35, help="设备步墙钟秒数，默认0.35；不改变仿真积分时长")
     args = parser.parse_args(arguments)
-    if args.mode and args.choose_mode:
-        parser.error("--choose-mode不能与--real或--fixture同时使用")
+    if (args.mode or args.synthetic) and args.choose_mode:
+        parser.error("--choose-mode不能与显式模式同时使用")
     if not 0 < args.step_wall <= 60:
         parser.error("--step-wall必须大于0且不超过60")
     workers, handles = [], []
@@ -188,14 +202,16 @@ def main(argv=None):
         delegated = _bootstrap(arguments)
         if delegated is not None:
             return delegated
-        mode = _choose_mode() if args.choose_mode else (args.mode or "real")
-        print("当前模式：" + ("真实历史会话（real）；不会自动替换人工数据。" if mode == "real" else
-                           "人工三车验收（fixture）；不生成真实站点实验结论。"), flush=True)
+        mode, profile = (_choose_mode() if args.choose_mode else
+                         ("synthetic" if args.synthetic else args.mode or "real", args.synthetic))
+        labels = {"real": "真实历史会话", "fixture": "人工三车验收", "synthetic": "模拟数据"}
+        print(f"当前模式：{labels[mode]}（{mode}）", flush=True)
         os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
         os.environ.setdefault("OMP_NUM_THREADS", "1")
         from src.common.config import load_config
         from src.common.broker import write_broker_config
         config = load_config()
+        scenario = scenario_from_args(args, config["seed"], selected=profile)
         mqtt = config["mqtt"]
         broker_running = _listening(mqtt["host"], mqtt["port"])
         if not broker_running:
@@ -210,9 +226,15 @@ def main(argv=None):
         run_name = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S") + f"-{mode}-{os.getpid()}"
         folder = config["paths"]["runs_dir"] / "demo_start" / run_name
         folder.mkdir(parents=True, exist_ok=False)
+        if scenario is not None:
+            input_folder = folder / "synthetic_input"
+            source = write_scenario(scenario, input_folder)
+            print(f"模拟数据就绪：{source['profile_label']}，{source['session_count']}个会话，"
+                  f"随机种子 {source['seed']}。", flush=True)
         environment = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
         environment.pop("ACN_TOKEN", None)
-        database = config["paths"]["database"] if mode == "real" else config["paths"]["runs_dir"] / "c-fixture.sqlite3"
+        database = (config["paths"]["database"] if mode == "real"
+                    else config["paths"]["runs_dir"] / f"c-{mode}.sqlite3")
         environment["EV_DB_PATH"] = str(database)
 
         def launch(label, command, *, python=False):
@@ -233,8 +255,18 @@ def main(argv=None):
             runtime = write_broker_config(config, folder / "mosquitto-runtime.conf")
             launch("本机MQTT代理", [str(executable), "-c", str(runtime), "-v"])
             _wait_port(mqtt["host"], mqtt["port"], workers, "MQTT代理")
-        cloud = ["-m", "src.cloud.main"] + (["--fixture"] if mode == "fixture" else [])
-        edge = ["-m", "src.edge.real_peer", "--real"] if mode == "real" else ["-m", "src.edge.c_fixture"]
+        cloud = ["-m", "src.cloud.main"]
+        if mode == "fixture":
+            cloud += ["--fixture"]
+            edge = ["-m", "src.edge.c_fixture"]
+        else:
+            edge = ["-m", "src.edge.real_peer"]
+            if mode == "synthetic":
+                arguments = ["--synthetic-input", str(input_folder)]
+                cloud += arguments
+                edge += arguments
+            else:
+                edge += ["--real"]
         edge += ["--step-wall", str(args.step_wall)]
         launch("云端API", cloud, python=True)
         launch("唯一设备执行器", edge, python=True)
