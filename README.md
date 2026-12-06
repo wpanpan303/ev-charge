@@ -111,6 +111,32 @@ python -m src.experiments.run --mode batch
 结果在`runs/batch_*_summary.json`及各run目录。网页“批量策略对比”会读取本机同数据模式的结果；新电脑尚未生成时会提示暂无结果。
 当前窗口是开发样本，比较结果不代表独立测试集上的泛化结论；ASAP参考明确关闭站级限额，须与缺电量/满足率一起解读。
 
+## 用模拟数据演示高峰和断云
+
+使用已有的 Python 和 Mosquitto，双击 `start_demo.cmd`，选 **3 早高峰集中到达**或 **4 普通工作日**。看板就绪后点击“开始运行”。模拟模式可离线使用，无需 ACN 令牌。
+
+- 早高峰每天有 20 个会话。15 辆车在北京时间 08:30 至 08:40 到达，其中 5 辆停留时间较短，另有 2 辆提前离站。
+- 普通工作日每天有 20 个会话，分为上午到达的通勤车辆和午间至下午到达的短停车辆。
+- 两个场景都有 20 个模拟充电位，每个会话由接入、申报和拔枪三个事件组成。用户申报在接入时可见，实际拔枪在发生时生效。
+
+先看站点实际功率与容量线，再把容量从 60 kW 调到 30 kW，或注入 600 仿真秒断云。恢复后可检查网关回执和运行模式变化，待车辆离站后查看结算指标并导出运行包。需要放慢答辩演示时，在项目目录运行：
+
+```powershell
+.\start_demo.cmd --synthetic morning-peak --step-wall 1 --open-browser
+```
+
+对同一批车辆比较均分、EDF、滚动 LP，可在另一个终端用项目所用的 Python 环境运行：
+
+```powershell
+python -m src.experiments.run --synthetic morning-peak --capacities 0.6
+```
+
+`0.6` 表示无约束 ASAP 峰值的 60%。看板按事件哈希显示当前场景匹配的批量结果。支持在启动和批量命令上添加相同的 `--seed 42 --days 7`，分别控制随机种子和天数。天数支持 1 到 28，现场建议使用默认 1 天。
+
+只生成文件时运行 `python -m src.data.synthetic --synthetic workday --output runs/synthetic_workday`。生成器版本、随机种子、场景、会话数和事件 SHA256 都写入 `manifest.json`。在线演示的生成文件位于本次 `runs/demo_start/` 子目录，批量输入位于 `runs/synthetic_inputs/`。在线模拟数据库位于 `runs/c-synthetic.sqlite3`。
+
+期末报告可把 ACN 历史会话用于真实数据回放，把生成场景用于可复现的压力测试。写明模拟参数，并把策略结论限定在相同车辆和相同容量条件下。
+
 ## 参数和分工
 
 | 文件/目录 | 内容 |

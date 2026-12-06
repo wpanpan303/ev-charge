@@ -114,7 +114,8 @@ def caption(metrics: Mapping[str, Any], meta: Mapping[str, Any] | None = None) -
 
     data_mode = meta.get("data_mode")
     if data_mode:
-        parts.append("人工样例（不可外推）" if data_mode == "fixture" else "真实数据")
+        sources = {"fixture": "人工样例（不可外推）", "real": "真实数据", "synthetic": "模拟数据"}
+        parts.append(sources.get(data_mode, data_mode))
 
     cohort = meta.get("cohort") or {}
     if isinstance(cohort, Mapping) and cohort.get("size") is not None:

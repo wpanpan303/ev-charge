@@ -25,6 +25,7 @@ from src.common.config import config_summary, load_config
 from src.algorithms import RESTRICTED_STRATEGIES
 from src.algorithms import schedule as solve_plan
 from src.common.schemas import PublicSnapshot, PublicVehicle, utc_time
+from src.data.synthetic import read_manifest
 from src.experiments.records import archive, make_bundle
 from ui.components_b import load_metrics
 from src.experiments.online_metrics import formal_runtime_metrics
@@ -132,6 +133,8 @@ class Cloud:
                 if value.get("raw_sha256") == manifest["source_sha256"] and value.get("pagination_complete") is True:
                     self.source_provenance.update(acquisition="official_API", page_count=value["page_count"],
                         downloaded_at_utc=value["downloaded_at_utc"], pagination_complete=True)
+        elif self.mode == "synthetic":
+            self.source_provenance = dict(config["synthetic_source"])
         self.strategy_error = None
         try:
             self.schedule = scheduler(self.strategy)
@@ -202,7 +205,7 @@ class Cloud:
                 self.store.put(kind, snap.snapshot_seq, snap.snapshot_seq, snap.to_dict(), self.mode)
             else:
                 raise ValueError("Unknown telemetry kind")
-            if self.mode == "real":
+            if self.mode in {"real", "synthetic"}:
                 self.store.put("provenance", "source", 0,
                                dict(self.source_provenance, run_id=payload["run_id"]), self.mode)
             if journal_seq is not None:
@@ -407,6 +410,8 @@ def create_app(config=None, *, fixture=False):
             for path in sorted(cloud.config["paths"]["runs_dir"].glob("batch_*_summary.json"), reverse=True):
                 summary = json.loads(path.read_text(encoding="utf-8"))
                 if summary["data_mode"] == cloud.mode:
+                    if cloud.mode == "synthetic" and (summary.get("source") or {}).get("events_sha256") != cloud.source_provenance["events_sha256"]:
+                        continue
                     for run in summary.get("runs", []):
                         directory = (path.parent / run["run_id"]).resolve()
                         if directory.parent != path.parent.resolve():
@@ -485,7 +490,9 @@ def main():
     parser = argparse.ArgumentParser(description="启动或检查 C 云端")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--check-config", action="store_true")
-    parser.add_argument("--fixture", action="store_true", help="使用明确标记的三车验收策略")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--fixture", action="store_true", help="使用明确标记的三车验收策略")
+    modes.add_argument("--synthetic-input", type=Path, help="模拟数据目录；云端仅加载来源清单")
     args = parser.parse_args()
     config = load_config(args.config)
     if args.check_config:
@@ -493,6 +500,14 @@ def main():
         return
     import uvicorn
 
+    if args.synthetic_input is not None:
+        try:
+            source = read_manifest(args.synthetic_input)
+            config = dict(config, data_mode="synthetic", synthetic_source=source,
+                          site_id="synthetic_park", seed=source["seed"],
+                          paths=dict(config["paths"], database=config["paths"]["runs_dir"] / "c-synthetic.sqlite3"))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            parser.error(str(exc))
     uvicorn.run(create_app(config, fixture=args.fixture), host=config["api"]["host"], port=config["api"]["port"])
 
 

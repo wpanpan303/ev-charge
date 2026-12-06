@@ -383,15 +383,22 @@ def run_real_once(strategy: str, *, events: list[dict[str, Any]],
                   reference_peak_kw: float | None = None,
                   window: tuple[str, str] | None = None,
                   cohort_session_ids: list[str] | None = None,
-                  energy_tolerance_kwh: float = 1e-5
+                  energy_tolerance_kwh: float = 1e-5,
+                  data_mode: str = "real"
                   ) -> dict[str, Any]:
     """真实事件回放入口：同一套闭环，只是事件来自 data/processed/events.jsonl。
 
     ``window=(start, end)`` 按天切片（见 :func:`plan_window`）；不给则跑整个事件流。
     ``cohort_session_ids`` 显式冻结队列；不给则窗口内到达的会话即队列。
     """
+    descriptions = {
+        "real": "Caltech真实充电会话回放（仿真）",
+        "synthetic": "随机生成的园区充电会话（模拟数据）",
+    }
+    if data_mode not in descriptions:
+        raise ValueError("回放数据模式须为 real 或 synthetic")
     if not events:
-        raise ValueError("真实事件流为空，请先运行 src.data.normalize")
+        raise ValueError("回放事件流为空")
 
     if window is None:
         selected = list(events)
@@ -407,8 +414,8 @@ def run_real_once(strategy: str, *, events: list[dict[str, Any]],
 
     return _execute(
         strategy, events=selected, model=dict(model), run_id=run_id,
-        output_root=output_root, data_mode="real",
-        scenario_description="Caltech真实充电会话回放（真实数据，不是人工验收样例）",
+        output_root=output_root, data_mode=data_mode,
+        scenario_description=descriptions[data_mode],
         window_end=run_end, manual_case=None,
         normalizer_summary=None, audit_count=None,
         source_sha256=dict(source_sha256),
