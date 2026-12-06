@@ -140,6 +140,14 @@ async function applySettings() {
   }
 }
 
+async function chooseStrategy(next: Strategy) {
+  if (applying.value) return
+  if (next === strategy.value && next === pendingStrategy.value) return
+  pendingStrategy.value = next
+  // 策略改动不需要二次确认：直接重算，避免「分段控件显示新策略、状态栏还是旧策略」。
+  await applySettings()
+}
+
 async function addVehicle() {
   const s = ensureSim()
   const f = form.value
@@ -434,7 +442,7 @@ onBeforeUnmount(() => {
         <section class="card">
           <div class="card-hd">
             <h2>站点设置</h2>
-            <span class="meta">改了要点「应用设置」</span>
+            <span class="meta">策略点选即生效 · 容量改动按「应用设置」</span>
           </div>
           <div class="card-bd setblock">
             <div class="setrow">
@@ -448,22 +456,22 @@ onBeforeUnmount(() => {
                 v-for="k in (['equal_share', 'edf'] as Strategy[])"
                 :key="k"
                 type="button"
-                :aria-pressed="pendingStrategy === k"
-                @click="pendingStrategy = k"
+                :aria-pressed="strategy === k"
+                @click="chooseStrategy(k)"
               >
                 {{ STRATEGY_LABEL[k] }}
               </button>
               <button
                 type="button"
                 class="lp"
-                :aria-pressed="pendingStrategy === 'rolling_lp'"
+                :aria-pressed="strategy === 'rolling_lp'"
                 :disabled="lpState !== 'ready'"
                 :title="
                   lpState === 'ready'
                     ? '由后端 POST /api/scenario/plan 求解'
                     : '需后端求解，暂未开放'
                 "
-                @click="pendingStrategy = 'rolling_lp'"
+                @click="chooseStrategy('rolling_lp')"
               >
                 {{ STRATEGY_LABEL.rolling_lp }}
               </button>
