@@ -1,0 +1,11 @@
+# 页面主题：控制室深色大屏。令牌的唯一来源是 ui/kit.py，这里只同步 Streamlit 原生控件。
+[theme]
+base = "dark"
+primaryColor = "#49DAC6"
+backgroundColor = "#0B1620"
+secondaryBackgroundColor = "#101F2C"
+textColor = "#E6F0F4"
+font = "sans serif"
+
+[client]
+toolbarMode = "minimal"

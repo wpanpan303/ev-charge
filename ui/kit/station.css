@@ -1,0 +1,101 @@
+.station {
+  --ink: #e8f2f7; --muted: #a3b9c8; --line: #2c4a5e;
+  --charging: #49dac6; --queued: #f3a94b; --waiting: #7fb3e6; --met: #5bd98a;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(17rem, 21rem);
+  gap: .85rem;
+  min-width: 0;
+  color: var(--ink);
+}
+.station-view, .station-inspector {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #112b3c;
+  overflow: hidden;
+}
+.station-view { position: relative; min-width: 0; background: radial-gradient(ellipse at 56% 46%, #284c62, #122c3d 72%); }
+.station-toolbar, .station-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .55rem 1rem; padding: .7rem 1rem;
+}
+.station-toolbar { justify-content: space-between; background: #10293b; border-bottom: 1px solid var(--line); }
+.station-feed { color: var(--muted); font-size: .85rem; }
+.station-tools { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.station-mode, .station-camera { display: flex; gap: .25rem; padding: .2rem; border-radius: 9px; background: #0d2232; border: 1px solid #24465a; }
+.station-camera button, .station-mode button, .station-vehicles {
+  background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 7px;
+  font: inherit; font-size: .85rem; min-height: 32px; cursor: pointer;
+}
+.station-camera button { min-width: 34px; padding: .2rem .65rem; }
+.station-mode button { padding: .2rem .8rem; font-weight: 600; }
+.station-mode button[aria-checked="true"] { background: #1f4d5b; color: #e6fbf7; border-color: #49dac680; }
+.station-camera button:hover, .station-camera button[aria-pressed="true"] { color: #e6fbf7; background: #173a4c; border-color: #3b6379; }
+.station-camera button:disabled, .station-mode button:disabled { opacity: .4; cursor: not-allowed; }
+.station-camera button:focus-visible, .station-mode button:focus-visible, .station-vehicles:focus-visible, .cell:focus-visible {
+  outline: 2px solid var(--charging); outline-offset: 2px;
+}
+.station-stage { position: relative; }
+.station canvas { width: 100%; height: clamp(270px, 33vw, 435px); display: block; cursor: grab; touch-action: pan-y; }
+.station canvas.rotating { cursor: grabbing; }
+.station-overlay { position: absolute; pointer-events: none; top: 50%; left: 50%; translate: -50% -50%; color: var(--ink); }
+.station-overlay:not(:empty) { background: #0d2434ed; padding: .45rem .9rem; border: 1px solid var(--line); border-radius: 8px; text-align: center; font-size: .9rem; }
+
+/* 2D 车位网格：与 3D 同信息量——车位号 + 状态色 + 功率 + 进度环 */
+.station-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem; padding: .8rem; }
+.cell {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto auto;
+  align-items: center; column-gap: .5rem; text-align: left; padding: .65rem .7rem; min-height: 6.4rem;
+  border-radius: 12px; cursor: pointer; color: var(--ink);
+  background: linear-gradient(160deg, #17374a, #11293a); border: 1px solid #2c4a5e; border-left-width: 4px;
+  transition: transform .15s, border-color .2s, box-shadow .2s, opacity .25s;
+}
+.cell:hover:not(:disabled) { transform: translateY(-1px); border-color: #4f7f97; border-left-color: var(--cell); }
+.cell.is-selected { box-shadow: 0 0 0 2px var(--cell), 0 0 18px #49dac633; }
+.cell.is-dim { opacity: .28; }
+.cell.is-empty { background: #0f2534; border: 1px dashed #2a4a5e; color: #6f8ea3; cursor: default; grid-template-rows: auto auto; }
+.cell-top { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; margin-bottom: .25rem; }
+.cell-top b { font-size: .8rem; letter-spacing: .06em; color: #a9c2d2; }
+.cell.is-empty .cell-top b { color: #6f8ea3; }
+.cell-top i { width: .55rem; height: .55rem; border-radius: 50%; background: var(--cell); box-shadow: 0 0 8px var(--cell); }
+.cell-car { font-size: .86rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell-kw { grid-column: 1; font-size: .8rem; color: var(--muted); }
+.cell .ring { grid-column: 2; grid-row: 2 / 4; width: 2.6rem; height: 2.6rem; transform: rotate(-90deg); }
+.ring .bg { fill: none; stroke: #24465a; stroke-width: 3.4; }
+.ring .fg { fill: none; stroke: var(--cell); stroke-width: 3.4; stroke-linecap: round; transition: stroke-dasharray .4s; }
+.cell.is-empty span { font-size: .78rem; }
+.station-legend { background: #10293b; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); }
+.station-legend span { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; }
+.station-legend i { width: .58rem; height: .58rem; border-radius: 2px; }
+.station-legend .charging { background: var(--charging); }
+.station-legend .queued { background: var(--queued); }
+.station-legend .waiting { background: var(--waiting); }
+.station-legend .met { background: var(--met); }
+.station-legend .empty { background: #33475a; }
+
+.station-inspector { padding: 1rem; align-self: start; }
+.station-heading, .station-identity, .station-progress-label, .station dl div {
+  display: flex; align-items: baseline; justify-content: space-between; gap: .5rem;
+}
+.station-heading > strong { font-size: 1.06rem; }
+.station-count, .station-inspector label span, .station-values span, .station-progress-label, .station dt,
+.station-label { color: var(--muted); font-size: .85rem; }
+.station-label { margin-right: .15rem; }
+.station-inspector label { display: block; margin: .85rem 0 1rem; }
+.station-vehicles {
+  display: block; width: 100%; margin-top: .3rem; padding: .3rem .6rem;
+  background: #0d2232; border: 1px solid #24465a; color: var(--ink);
+}
+.station-vehicles:disabled { opacity: .5; }
+.station-identity { flex-wrap: wrap; min-height: 1.65rem; }
+.station-identity strong, .station-values strong, .station-progress-label strong, .station dd, .cell-top b, .cell-car, .cell-kw {
+  font-family: "IBM Plex Mono", "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, monospace; font-variant-numeric: tabular-nums;
+}
+.station-identity span:last-child { font-size: .85rem; color: var(--vehicle-status, var(--muted)); font-weight: 600; }
+.station-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; margin: .65rem 0 .9rem; }
+.station-values div { padding: .55rem; border: 1px solid var(--line); border-radius: 8px; background: #163346; }
+.station-values strong { display: block; margin-top: .12rem; font-size: 1rem; }
+.station progress { display: block; width: 100%; height: .55rem; accent-color: var(--charging); margin: .36rem 0 .9rem; }
+.station dl { margin: 0; }
+.station dl div { border-top: 1px solid var(--line); padding: .5rem 0; }
+.station dd { margin: 0; text-align: right; font-size: .85rem; }
+.station-empty { color: var(--muted); margin: 1rem 0 0; font-size: .9rem; }
+@media (max-width: 960px) { .station { grid-template-columns: minmax(0, 1fr); } }

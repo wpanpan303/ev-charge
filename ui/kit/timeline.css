@@ -1,0 +1,27 @@
+.tl { background: var(--bg1); border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; }
+.tl-list { list-style: none; margin: 0; padding: 0; max-height: 38rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #2a4759 transparent; }
+.tl-list::-webkit-scrollbar { width: 10px; }
+.tl-list::-webkit-scrollbar-thumb { background: #2a4759; border-radius: 8px; border: 2px solid var(--bg1); }
+.tl-item {
+  display: grid; grid-template-columns: 7.7rem 7rem minmax(0, 1fr); gap: .8rem; align-items: start;
+  padding: .62rem 1rem .62rem 1rem; border-left: 3px solid transparent; border-bottom: 1px solid var(--line2);
+  cursor: pointer; transition: background .15s, border-color .2s;
+}
+.tl-item:hover { background: var(--bg2); }
+.tl-item.is-selected { background: #49dac614; border-left-color: var(--teal); }
+.tl-item:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+.tl-time { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink2); font-size: .84rem; padding-top: .12rem; }
+.tl-tag { justify-self: start; margin-top: .04rem; padding: .14rem .58rem; border-radius: 999px; font-size: .74rem; font-weight: 600; border: 1px solid; white-space: nowrap; }
+.is-ok .tl-tag { color: var(--green); border-color: #5bd98a73; background: #5bd98a14; }
+.is-warn .tl-tag { color: var(--amber); border-color: #f3a94b8c; background: #f3a94b16; }
+.is-bad .tl-tag { color: var(--red); border-color: #ff6b6b8c; background: #ff6b6b18; }
+.is-info .tl-tag { color: var(--blue); border-color: #7fb3e68c; background: #7fb3e616; }
+.is-muted .tl-tag { color: var(--ink2); border-color: var(--line); background: var(--bg2); }
+.tl-body { font-size: .88rem; color: var(--ink); line-height: 1.45; min-width: 0; }
+.tl-body b { margin-right: .45rem; font-weight: 600; }
+.tl-body em { display: block; font-style: normal; color: var(--ink3); font-size: .8rem; margin-top: .1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-empty { margin: 0; padding: 2.2rem 1rem; text-align: center; color: var(--green); font-size: .94rem; }
+@media (max-width: 760px) {
+  .tl-item { grid-template-columns: minmax(0, 1fr) auto; }
+  .tl-body { grid-column: 1 / -1; }
+}

@@ -1,0 +1,330 @@
+{
+ "capacity_kw": 60.0,
+ "window": "2019-05-01 ~ 2019-05-28",
+ "run_count": 84,
+ "days": [
+  {
+   "date": "2019-05-01",
+   "equal_share": 84.376,
+   "edf": 87.01,
+   "rolling_lp": 92.303,
+   "unmet": {
+    "equal_share": 101.92,
+    "edf": 84.74,
+    "rolling_lp": 50.21
+   }
+  },
+  {
+   "date": "2019-05-02",
+   "equal_share": 93.246,
+   "edf": 92.824,
+   "rolling_lp": 92.996,
+   "unmet": {
+    "equal_share": 33.08,
+    "edf": 35.14,
+    "rolling_lp": 34.3
+   }
+  },
+  {
+   "date": "2019-05-03",
+   "equal_share": 93.43,
+   "edf": 92.721,
+   "rolling_lp": 93.151,
+   "unmet": {
+    "equal_share": 38.4,
+    "edf": 42.55,
+    "rolling_lp": 40.03
+   }
+  },
+  {
+   "date": "2019-05-04",
+   "equal_share": 83.308,
+   "edf": 83.308,
+   "rolling_lp": 83.308,
+   "unmet": {
+    "equal_share": 54.33,
+    "edf": 54.33,
+    "rolling_lp": 54.33
+   }
+  },
+  {
+   "date": "2019-05-05",
+   "equal_share": 82.411,
+   "edf": 82.411,
+   "rolling_lp": 82.411,
+   "unmet": {
+    "equal_share": 41.69,
+    "edf": 41.69,
+    "rolling_lp": 41.69
+   }
+  },
+  {
+   "date": "2019-05-06",
+   "equal_share": 89.959,
+   "edf": 93.448,
+   "rolling_lp": 91.26,
+   "unmet": {
+    "equal_share": 55.52,
+    "edf": 36.23,
+    "rolling_lp": 48.33
+   }
+  },
+  {
+   "date": "2019-05-07",
+   "equal_share": 77.683,
+   "edf": 76.443,
+   "rolling_lp": 78.997,
+   "unmet": {
+    "equal_share": 174.84,
+    "edf": 184.56,
+    "rolling_lp": 164.54
+   }
+  },
+  {
+   "date": "2019-05-08",
+   "equal_share": 83.109,
+   "edf": 84.751,
+   "rolling_lp": 84.549,
+   "unmet": {
+    "equal_share": 102.89,
+    "edf": 92.89,
+    "rolling_lp": 94.12
+   }
+  },
+  {
+   "date": "2019-05-09",
+   "equal_share": 90.956,
+   "edf": 91.273,
+   "rolling_lp": 91.273,
+   "unmet": {
+    "equal_share": 47.12,
+    "edf": 45.47,
+    "rolling_lp": 45.47
+   }
+  },
+  {
+   "date": "2019-05-10",
+   "equal_share": 85.951,
+   "edf": 86.031,
+   "rolling_lp": 87.514,
+   "unmet": {
+    "equal_share": 91.04,
+    "edf": 90.52,
+    "rolling_lp": 80.92
+   }
+  },
+  {
+   "date": "2019-05-11",
+   "equal_share": 73.863,
+   "edf": 73.863,
+   "rolling_lp": 73.863,
+   "unmet": {
+    "equal_share": 59.82,
+    "edf": 59.82,
+    "rolling_lp": 59.82
+   }
+  },
+  {
+   "date": "2019-05-12",
+   "equal_share": 73.051,
+   "edf": 73.051,
+   "rolling_lp": 73.051,
+   "unmet": {
+    "equal_share": 53.18,
+    "edf": 53.18,
+    "rolling_lp": 53.18
+   }
+  },
+  {
+   "date": "2019-05-13",
+   "equal_share": 87.148,
+   "edf": 87.104,
+   "rolling_lp": 88.976,
+   "unmet": {
+    "equal_share": 104.98,
+    "edf": 105.34,
+    "rolling_lp": 90.05
+   }
+  },
+  {
+   "date": "2019-05-14",
+   "equal_share": 87.442,
+   "edf": 88.482,
+   "rolling_lp": 87.837,
+   "unmet": {
+    "equal_share": 68.35,
+    "edf": 62.69,
+    "rolling_lp": 66.2
+   }
+  },
+  {
+   "date": "2019-05-15",
+   "equal_share": 80.78,
+   "edf": 82.702,
+   "rolling_lp": 85.924,
+   "unmet": {
+    "equal_share": 127.56,
+    "edf": 114.81,
+    "rolling_lp": 93.42
+   }
+  },
+  {
+   "date": "2019-05-16",
+   "equal_share": 86.732,
+   "edf": 87.279,
+   "rolling_lp": 87.412,
+   "unmet": {
+    "equal_share": 75.28,
+    "edf": 72.17,
+    "rolling_lp": 71.42
+   }
+  },
+  {
+   "date": "2019-05-17",
+   "equal_share": 95.26,
+   "edf": 94.097,
+   "rolling_lp": 95.105,
+   "unmet": {
+    "equal_share": 25.72,
+    "edf": 32.04,
+    "rolling_lp": 26.57
+   }
+  },
+  {
+   "date": "2019-05-18",
+   "equal_share": 60.838,
+   "edf": 60.838,
+   "rolling_lp": 60.838,
+   "unmet": {
+    "equal_share": 131.95,
+    "edf": 131.95,
+    "rolling_lp": 131.95
+   }
+  },
+  {
+   "date": "2019-05-19",
+   "equal_share": 64.786,
+   "edf": 64.786,
+   "rolling_lp": 64.786,
+   "unmet": {
+    "equal_share": 99.86,
+    "edf": 99.86,
+    "rolling_lp": 99.86
+   }
+  },
+  {
+   "date": "2019-05-20",
+   "equal_share": 90.493,
+   "edf": 96.515,
+   "rolling_lp": 94.888,
+   "unmet": {
+    "equal_share": 57.57,
+    "edf": 21.1,
+    "rolling_lp": 30.96
+   }
+  },
+  {
+   "date": "2019-05-21",
+   "equal_share": 91.28,
+   "edf": 92.123,
+   "rolling_lp": 90.619,
+   "unmet": {
+    "equal_share": 55.02,
+    "edf": 49.7,
+    "rolling_lp": 59.19
+   }
+  },
+  {
+   "date": "2019-05-22",
+   "equal_share": 88.049,
+   "edf": 88.992,
+   "rolling_lp": 89.556,
+   "unmet": {
+    "equal_share": 64.96,
+    "edf": 59.83,
+    "rolling_lp": 56.77
+   }
+  },
+  {
+   "date": "2019-05-23",
+   "equal_share": 90.796,
+   "edf": 90.863,
+   "rolling_lp": 90.787,
+   "unmet": {
+    "equal_share": 47.96,
+    "edf": 47.61,
+    "rolling_lp": 48.0
+   }
+  },
+  {
+   "date": "2019-05-24",
+   "equal_share": 94.71,
+   "edf": 93.763,
+   "rolling_lp": 95.351,
+   "unmet": {
+    "equal_share": 20.07,
+    "edf": 23.66,
+    "rolling_lp": 17.63
+   }
+  },
+  {
+   "date": "2019-05-25",
+   "equal_share": 80.226,
+   "edf": 80.226,
+   "rolling_lp": 80.226,
+   "unmet": {
+    "equal_share": 56.16,
+    "edf": 56.16,
+    "rolling_lp": 56.16
+   }
+  },
+  {
+   "date": "2019-05-26",
+   "equal_share": 81.59,
+   "edf": 81.59,
+   "rolling_lp": 81.59,
+   "unmet": {
+    "equal_share": 39.06,
+    "edf": 39.06,
+    "rolling_lp": 39.06
+   }
+  },
+  {
+   "date": "2019-05-27",
+   "equal_share": 69.49,
+   "edf": 69.49,
+   "rolling_lp": 69.49,
+   "unmet": {
+    "equal_share": 56.65,
+    "edf": 56.65,
+    "rolling_lp": 56.65
+   }
+  },
+  {
+   "date": "2019-05-28",
+   "equal_share": 97.159,
+   "edf": 93.238,
+   "rolling_lp": 97.832,
+   "unmet": {
+    "equal_share": 10.98,
+    "edf": 26.13,
+    "rolling_lp": 8.38
+   }
+  }
+ ],
+ "means": {
+  "equal_share": 84.219,
+  "edf": 84.615,
+  "rolling_lp": 85.211
+ },
+ "totals": {
+  "equal_share": 1896.0,
+  "edf": 1819.9,
+  "rolling_lp": 1719.2
+ },
+ "wins": {
+  "equal_share": 12,
+  "edf": 16,
+  "rolling_lp": 13
+ }
+}

@@ -1,21 +1,28 @@
-"""Mount the live scene with public, anonymized telemetry."""
+"""站级拓扑：3D 车位场景与 2D 车位网格是同一个自研组件的两种视图，信息与交互完全一致。
 
-from pathlib import Path
+缺三维模型时组件自动切到 2D 网格：页面不弹报错，只在底部用一行小字说明。
+"""
 
 import streamlit as st
 
+from ui import kit
 from ui.station_model import STATION_BAY_COUNT, allocate_bays, station_model, station_vehicles
 
 
-@st.cache_resource
 def station_component():
-    folder = Path(__file__).parent
-    assets = {suffix: (folder / f"station.{suffix}").read_text(encoding="utf-8")
-              for suffix in ("html", "css", "js")}
-    return st.components.v2.component("ev_charge_station", **assets)
+    return kit.component("station", "station.js")
 
 
-def render_station(state, report, snapshot, aliases, *, stale):
+def scene_data(run_id, rows, model, feed, time, empty, *, charging_only=False):
+    return {
+        "run": run_id, "vehicles": rows, "model": model, "feed": feed, "bay_count": STATION_BAY_COUNT,
+        "time": f"{time}（仿真）" if time else "", "overlay": "", "empty": empty,
+        "charging_only": charging_only,
+    }
+
+
+def render_station(state, report, snapshot, aliases, *, stale, charging_only=False, last_change=None,
+                   key="charging_station_scene"):
     run_id = state.get("run_id")
     previous_run, previous_bays, *_ = st.session_state.get("station_bays", (None, {}))
     rows = station_vehicles(report, snapshot, aliases)
@@ -23,12 +30,8 @@ def render_station(state, report, snapshot, aliases, *, stale):
     st.session_state.station_bays = (run_id, bays)
     for row in rows:
         row["bay"] = bays.get(row["vehicle"])
-
-    try:
-        model = station_model()
-    except (ImportError, OSError, RuntimeError) as exc:
-        model = None
-        st.warning(f"三维模型暂不可用，仍可查看车辆数据。请检查 PyBullet 环境。{exc}")
+        moment = (last_change or {}).get(row["vehicle"])
+        row["last_change"] = kit.clock(moment, seconds=True) if moment is not None else None
 
     time = (report or snapshot).get("sim_time_utc")
     status = state.get("status")
@@ -48,12 +51,7 @@ def render_station(state, report, snapshot, aliases, *, stale):
     empty = "当前没有在站车辆。" if time else "开始运行后，已连接车辆会出现在这里。"
     if stale and not time:
         empty = "服务连接恢复后，可在此查看车辆信息。"
-    st.subheader("充电站仿真")
-    station_component()(key="charging_station_scene", data={
-        "run": run_id, "vehicles": rows, "model": model, "feed": feed, "bay_count": STATION_BAY_COUNT,
-        "time": f"{time}（仿真时间）" if time else "",
-        "overlay": "模型暂不可用" if model is None else "", "empty": empty,
-    })
+    station_component()(key=key, data=scene_data(
+        run_id, rows, station_model(), feed, kit.clock(time, seconds=True), empty, charging_only=charging_only))
     if len(rows) > len(bays):
-        st.info(f"另有 {len(rows) - len(bays)} 辆车可在车辆列表和「功率分配」中查看。")
-    st.caption("PyBullet 场景 · 拖动旋转视角，点击车辆或从列表选择。车位与进出动画为示意，充电数值来自设备报告。")
+        st.info(f"另有 {len(rows) - len(bays)} 辆车可在「功率分配」中查看。")

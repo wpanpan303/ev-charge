@@ -1,0 +1,33 @@
+<section class="lp">
+  <div class="lp-gauge panel">
+    <svg viewBox="0 0 220 168" role="img" aria-label="站级负荷表盘：当前总功率除以站点容量">
+      <g class="track"></g>
+      <path class="value" pathLength="100"></path>
+      <g class="ticks"></g>
+      <text class="num mono" x="110" y="100" text-anchor="middle">—</text>
+      <text class="unit" x="110" y="124" text-anchor="middle">kW</text>
+    </svg>
+    <div class="lp-zone" data-zone="idle"><i></i><span>等待执行报告</span></div>
+    <div class="lp-cap">容量 — kW</div>
+    <div class="lp-at mono" hidden></div>
+  </div>
+  <div class="kc panel">
+    <div class="kc-head">
+      <b>站级功率曲线</b>
+      <span class="kc-legend"><i class="is-power"></i>总功率 kW<i class="is-capacity"></i>容量 kW<i class="is-count"></i><span data-f="count">在充车辆数</span></span>
+    </div>
+    <div class="kc-plot">
+      <svg>
+        <defs>
+          <linearGradient id="kc-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#49DAC6" stop-opacity=".34"></stop>
+            <stop offset="1" stop-color="#49DAC6" stop-opacity=".02"></stop>
+          </linearGradient>
+        </defs>
+      </svg>
+      <div class="kc-tip" hidden></div>
+    </div>
+    <div class="kc-skel"><i></i><i></i><i></i></div>
+    <div class="kc-empty" hidden></div>
+  </div>
+</section>

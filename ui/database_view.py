@@ -17,9 +17,13 @@ KINDS = {
 }
 
 
-def render_database(get, current_run):
-    st.subheader("SQLite 数据记录")
-    st.caption("查看云端已落库的数据。业务记录显示时间、功率、容量等摘要字段。")
+def render_database(get, current_run, *, heading=True):
+    if heading:
+        st.subheader("SQLite 数据记录")
+        st.caption("查看云端已落库的数据。业务记录显示时间、功率、容量等摘要字段。")
+    else:
+        st.markdown('<div class="ev-panel-title">数据记录浏览<small>按运行 ID + 记录类型分页查看已落库数据</small></div>',
+                    unsafe_allow_html=True)
     left, middle, right = st.columns(3)
     table = left.selectbox("数据表", TABLES, format_func=lambda name: f"{TABLES[name]} · {name}")
     scope = middle.selectbox("运行范围", ["全部运行", "当前运行", "按运行 ID"],

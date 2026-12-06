@@ -1,0 +1,50 @@
+<section class="station" aria-label="充电站车位场景">
+  <div class="station-view">
+    <div class="station-toolbar">
+      <span class="station-feed" role="status"></span>
+      <div class="station-tools">
+        <div class="station-mode" role="radiogroup" aria-label="视图切换">
+          <button type="button" data-mode="3d" role="radio" aria-checked="true">3D 场景</button>
+          <button type="button" data-mode="2d" role="radio" aria-checked="false">2D 车位</button>
+        </div>
+        <div class="station-camera" aria-label="相机控制">
+          <button type="button" data-view="angle" aria-pressed="true">斜视</button>
+          <button type="button" data-view="top" aria-pressed="false">俯视</button>
+          <button type="button" data-view="out" aria-label="缩小">−</button>
+          <button type="button" data-view="in" aria-label="放大">+</button>
+          <button type="button" data-view="reset">复位</button>
+        </div>
+      </div>
+    </div>
+    <div class="station-stage">
+      <canvas aria-label="可旋转的充电站模型，可点击车辆"></canvas>
+      <div class="station-grid" role="listbox" aria-label="20 个车位" hidden></div>
+      <div class="station-overlay"></div>
+    </div>
+    <div class="station-legend" aria-label="车辆状态图例">
+      <span><i class="charging"></i>充电中</span><span><i class="queued"></i>等待充电</span>
+      <span><i class="waiting"></i>等待申报</span><span><i class="met"></i>目标已达</span>
+      <span><i class="empty"></i>空闲车位</span>
+    </div>
+  </div>
+  <aside class="station-inspector" aria-label="车辆信息">
+    <div class="station-heading"><strong>车辆详情</strong><span class="station-count"></span></div>
+    <label><span>选择车辆</span><select class="station-vehicles"></select></label>
+    <div class="station-detail">
+      <div class="station-identity"><span class="station-label">会话编号</span><strong data-field="name"></strong><span data-field="state"></span></div>
+      <div class="station-values">
+        <div><span>实际功率</span><strong data-field="power"></strong></div>
+        <div><span>已交付电量</span><strong data-field="delivered"></strong></div>
+      </div>
+      <div class="station-progress-label"><span>本次目标完成</span><strong data-field="percent"></strong></div>
+      <progress aria-label="本次目标完成"></progress>
+      <dl>
+        <div><dt>目标电量</dt><dd data-field="target"></dd></div>
+        <div><dt>所属车位</dt><dd data-field="bay"></dd></div>
+        <div><dt>最近功率变化（仿真）</dt><dd data-field="change"></dd></div>
+        <div><dt data-field="departure-label">申报离站（仿真）</dt><dd data-field="departure"></dd></div>
+      </dl>
+    </div>
+    <p class="station-empty"></p>
+  </aside>
+</section>

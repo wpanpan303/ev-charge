@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+from ui import kit
 from ui.free_scenario import FreeScenario, STRATEGIES
 from ui.station_model import STATION_BAY_COUNT, station_model
 from ui.station_view import station_component
@@ -20,8 +21,7 @@ def local_time(instant):
 
 
 def render_free_scenario(config):
-    st.subheader("自由仿真")
-    st.caption("从空站开始添加车辆。场景保存在当前浏览器会话中。")
+    kit.page("场景编辑（自由仿真）", "演示工具：从空站添加车辆、设定目标，不依赖历史数据。场景只保存在当前浏览器会话中。")
     if "free_scenario" not in st.session_state:
         now = datetime.now(timezone.utc).replace(second=0, microsecond=0)
         st.session_state.free_scenario = FreeScenario(now, config["capacity_kw"], config["efficiency"])
@@ -66,7 +66,7 @@ def render_free_scenario(config):
             st.rerun(scope="app")
         if step.button("推进 1 分钟", key="free_step", disabled=playing):
             scenario.advance()
-        clock.caption(f"仿真时间 {local_time(scenario.now)}（北京时间） · {STRATEGIES[scenario.strategy]}")
+        clock.caption(f"仿真时间 {local_time(scenario.now)}（仿真 · 北京时间） · 策略：{STRATEGIES[scenario.strategy]}")
 
         present = [vehicle for vehicle in scenario.vehicles if vehicle.bay is not None]
         waiting = [vehicle for vehicle in scenario.vehicles if vehicle.state(scenario.now) == "场外排队"]
@@ -88,8 +88,8 @@ def render_free_scenario(config):
             model = None
         station_component()(key="free_scenario_station", data={
             "run": scenario.id, "vehicles": rows, "model": model, "bay_count": STATION_BAY_COUNT,
-            "feed": "自由仿真", "time": local_time(scenario.now),
-            "overlay": "" if model else "三维模型暂不可用",
+            "feed": "自由仿真", "time": local_time(scenario.now), "zone": LOCAL_ZONE.key,
+            "overlay": "" if model else "", "charging_only": False,
             "empty": "添加车辆后可在这里查看在位车辆。",
         })
 
@@ -110,3 +110,4 @@ def render_free_scenario(config):
             st.rerun()
 
     live_scene()
+    kit.footer()

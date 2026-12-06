@@ -190,9 +190,10 @@ class CloudTests(unittest.TestCase):
             with patch.dict(os.environ, {"EV_API_PORT": str(api_port)}):
                 page = streamlit_testing.AppTest.from_file(config["project_root"] / "ui/app.py").run(timeout=12)
             self.assertFalse(page.exception)
-            self.assertEqual(page.title[0].value, "园区充电调度")
-            self.assertEqual([heading.value for heading in page.subheader], ["充电站仿真"])
-            self.assertFalse(page.metric)
+            # 新架构：左侧三层九页，默认落地页是「总览大屏」；页头不用 st.title。
+            self.assertEqual([heading.value for heading in page.subheader], ["总览大屏"])
+            self.assertEqual([button.label for button in page.button][:3], ["开始运行", "暂停", "结束"])
+            self.assertEqual(page.title, [])
             control("/runs/finish", run_id)
             journal = folder / "journal" / f"run_{run_id}.jsonl"
             await_value(lambda: get("/state", run_id=run_id)["journal_through_seq"]

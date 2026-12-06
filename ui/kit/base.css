@@ -1,0 +1,63 @@
+:host {
+  --ink: #E6F0F4; --ink2: #A9BFCC; --ink3: #71889A;
+  --bg1: #101F2C; --bg2: #152838; --bg3: #1B3446;
+  --line: #24404F; --line2: #1B3242;
+  --teal: #49DAC6; --green: #5BD98A; --amber: #F3A94B; --red: #FF6B6B; --blue: #7FB3E6; --gray: #5D7284;
+  --sans: "MiSans", "HarmonyOS Sans SC", "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --mono: "IBM Plex Mono", "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, monospace;
+  display: block;
+  color: var(--ink);
+  font: 14px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.panel { background: var(--bg1); border: 1px solid var(--line2); border-radius: 14px; }
+
+/* 功率曲线：负荷面板与独立曲线图共用 */
+.kc { position: relative; display: flex; flex-direction: column; min-width: 0; }
+.kc-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .3rem 1rem; padding: .75rem 1rem .35rem; }
+.kc-head b { font-size: .95rem; font-weight: 600; }
+.kc-legend { display: flex; align-items: center; gap: .45rem; font-size: .76rem; color: var(--ink2); }
+.kc-legend i { display: inline-block; width: 14px; border-top: 2px solid; margin-left: .7rem; }
+.kc-legend i:first-child { margin-left: 0; }
+.kc-legend .is-power { border-color: var(--teal); }
+.kc-legend .is-capacity { border-top-style: dashed; border-color: var(--ink2); }
+.kc-legend .is-count { border-color: var(--blue); }
+.kc-plot { position: relative; height: 310px; margin: 0 .35rem .45rem; }
+.kc-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.kc-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
+.kc-axis { fill: var(--ink3); font: 11px var(--mono); }
+.kc-unit { fill: var(--ink3); font: 11px var(--sans); }
+.kc-capacity { fill: none; stroke: var(--ink2); stroke-width: 1.6; stroke-dasharray: 6 4; }
+.kc-capacity-label { fill: var(--ink2); font: 11px var(--sans); }
+.kc-count { fill: none; stroke: var(--blue); stroke-width: 1.4; opacity: .85; }
+.kc-area { fill: url(#kc-fill); }
+.kc-power { fill: none; stroke: var(--teal); stroke-width: 2.2; stroke-linejoin: round; }
+.kc-cross { stroke: var(--ink2); stroke-width: 1; stroke-dasharray: 3 3; }
+.kc-dot { fill: var(--teal); stroke: var(--bg1); stroke-width: 2; }
+.kc-band { fill: var(--amber); font: 700 10px var(--mono); letter-spacing: .06em; }
+.kc-mark { stroke: var(--ink3); stroke-width: 1; stroke-dasharray: 2 3; }
+.kc-mark-label { fill: var(--ink2); font: 11px var(--sans); }
+.kc-tip {
+  position: absolute; top: 10px; min-width: 9.6rem; padding: .5rem .7rem; border-radius: 10px;
+  background: #0B1A26f5; border: 1px solid var(--line); pointer-events: none;
+  display: flex; flex-direction: column; gap: .16rem;
+}
+.kc-tip-row { display: flex; justify-content: space-between; gap: .9rem; font-size: .76rem; color: var(--ink2); }
+.kc-tip-row b { font-family: var(--mono); font-weight: 600; color: var(--ink); }
+.kc-tip-row.is-time b { color: var(--teal); font-weight: 500; }
+.kc-tip-row.is-power b { color: var(--teal); font-size: .92rem; }
+.kc-skel { position: absolute; inset: 2.7rem 1.2rem .9rem; pointer-events: none; }
+.kc-skel i { display: block; height: 1px; background: var(--line2); margin-top: 24%; }
+.kc-skel i:first-child { margin-top: 4%; }
+.kc-skel::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 38%;
+  background: linear-gradient(100deg, #49dac600 20%, #49dac61c 50%, #49dac600 80%);
+  background-size: 220% 100%; animation: kc-shimmer 2.2s linear infinite;
+}
+@keyframes kc-shimmer { to { background-position: -220% 0; } }
+.kc-empty { position: absolute; inset: 2.7rem 1rem .9rem; display: grid; place-items: center; text-align: center; color: var(--ink2); font-size: .88rem; }
+@media (prefers-reduced-motion: reduce) { .kc-skel::after { animation: none; } }

@@ -1,0 +1,37 @@
+.sb {
+  display: flex; align-items: center; flex-wrap: wrap; gap: .55rem 1.15rem;
+  padding: .7rem 1.05rem; border: 1px solid #2A4A5E; border-radius: 14px;
+  background: linear-gradient(100deg, #10283B, #12374B 60%, #0F2C38);
+}
+.sb-lamps { display: flex; gap: 1rem; }
+.lamp { display: inline-flex; align-items: center; gap: .5rem; }
+.lamp i {
+  width: .62rem; height: .62rem; border-radius: 50%; background: var(--gray);
+  box-shadow: 0 0 0 3px #5d728422; transition: background .35s, box-shadow .35s;
+}
+.lamp.on i { background: var(--green); box-shadow: 0 0 0 3px #5bd98a2e, 0 0 10px #5bd98a99; }
+.lamp span { display: flex; flex-direction: column; line-height: 1.15; }
+.lamp b { font-size: .8rem; font-weight: 600; }
+.lamp em { font-style: normal; font-size: .7rem; color: var(--ink3); transition: color .35s; }
+.lamp.on em { color: var(--green); }
+.sb-sep { width: 1px; height: 1.9rem; background: #2A4A5E; }
+.sb-mode {
+  font: 700 .78rem/1 var(--mono); letter-spacing: .07em; padding: .46rem .75rem; border-radius: 7px;
+  border: 1px solid var(--line); background: var(--bg3); color: var(--ink3); cursor: default;
+  transition: filter .15s, box-shadow .3s;
+}
+.sb-mode[data-mode="CLOUD"] { background: #5bd98a1f; color: var(--green); border-color: #5bd98a73; cursor: pointer; }
+.sb-mode[data-mode="FALLBACK"] { background: #f3a94b26; color: var(--amber); border-color: #f3a94b8c; cursor: pointer; animation: sb-pulse 1.6s ease-out infinite; }
+.sb-mode[data-mode="RESYNC"] { background: #7fb3e626; color: var(--blue); border-color: #7fb3e68c; cursor: pointer; }
+.sb-mode:not([data-mode="NONE"]):hover { filter: brightness(1.18); }
+.sb-mode:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+@keyframes sb-pulse { from { box-shadow: 0 0 0 0 #f3a94b73; } to { box-shadow: 0 0 0 8px #f3a94b00; } }
+.sb-item, .sb-clock { display: flex; flex-direction: column; line-height: 1.2; white-space: nowrap; }
+.sb-item small, .sb-clock small { font-size: .7rem; color: var(--ink3); letter-spacing: .04em; }
+.sb-item b { font-size: .95rem; font-weight: 600; color: var(--ink); }
+.sb-spacer { flex: 1 1 0; min-width: 0; }
+.sb-clock b { font-size: 1.02rem; color: var(--ink2); }
+.sb-clock em { font-style: normal; font-size: .7rem; color: var(--ink3); margin-top: .05rem; }
+.sb-clock.sim b { font-size: 1.22rem; color: var(--teal); }
+.sb-clock.sim em { color: var(--teal); }
+@media (prefers-reduced-motion: reduce) { .sb-mode[data-mode="FALLBACK"] { animation: none; } }
