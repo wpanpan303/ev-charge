@@ -27,12 +27,27 @@ export interface UnmetRow {
   pct: number
 }
 
+/**
+ * 已结算口径（来自 /metrics）：
+ * /state 只返回在场会话，逐台缺口拿不到已离场的那部分，
+ * 所以单台榜只能标「仅在场」，总量用这里的已结算数字补上。
+ */
+export interface SettledScope {
+  closed: number
+  active: number
+  unsettled: number
+  totalUnmet: number | null
+  p90Unmet: number | null
+  eligible: number | null
+}
+
 export interface ProfileInput {
   series: SeriesPoint[]
   vehicles: Vehicle[]
   capacity: number
   events: EventsPayload | null
   short: (id: string) => string
+  settled?: SettledScope | null
 }
 
 const STATE_META = [
@@ -54,11 +69,16 @@ const BAND_META = [
   { key: 'over', label: '> 100%', color: '#DC2626', test: (r: number) => r > 1.0001 },
 ]
 
-const clock = (iso: string) => {
+const pad2 = (n: number) => String(n).padStart(2, '0')
+
+/** 拆成「日期 + 时刻」两段：跨天时横轴要能看出换了哪一天 */
+const simParts = (iso: string) => {
   const d = new Date(iso)
-  return Number.isNaN(d.getTime())
-    ? '—'
-    : `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`
+  if (Number.isNaN(d.getTime())) return null
+  return {
+    day: `${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`,
+    clock: `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`,
+  }
 }
 
 /** 相邻采样的时间差（秒）；首点借用第二点，异常值截断到 0–3600 */
@@ -87,7 +107,11 @@ export function buildProfile(input: ProfileInput) {
   const cap = input.capacity > 0 ? input.capacity : 60
   const dts = intervals(points)
 
-  const labels = points.map((p) => clock(p.sim_time_utc))
+  const parts = points.map((p) => simParts(p.sim_time_utc))
+  // labelKeys 是「MM-DD HH:mm」：既保证横轴取值唯一，也方便刻度格式化时判断换天
+  const labelKeys = parts.map((x) => (x ? `${x.day} ${x.clock}` : '—'))
+  const labels = parts.map((x) => x?.clock ?? '—')
+  const crossDay = new Set(parts.map((x) => x?.day).filter(Boolean)).size > 1
   const perStep = points.map((p, i) => +((p.site_power_kw * dts[i]) / 3600).toFixed(4))
   let acc = 0
   const cumulative = perStep.map((v) => {
@@ -102,6 +126,7 @@ export function buildProfile(input: ProfileInput) {
     (m) => m.n > 0,
   )
 
+  // 逐台榜只能吃 /state 的在场会话；已离场会话的逐台缺口后端没有暴露
   const unmetTop: UnmetRow[] = input.vehicles
     .map((v) => ({
       id: v.session_id,
@@ -112,6 +137,18 @@ export function buildProfile(input: ProfileInput) {
     .filter((r) => r.kwh > 0.0005)
     .sort((a, b) => b.kwh - a.kwh)
     .slice(0, 5)
+
+  const s = input.settled ?? null
+  const unmetScope = {
+    onSite: input.vehicles.length,
+    closed: s?.closed ?? 0,
+    active: s?.active ?? 0,
+    unsettled: s?.unsettled ?? 0,
+    eligible: s?.eligible ?? null,
+    totalUnmet: s?.totalUnmet ?? null,
+    p90Unmet: s?.p90Unmet ?? null,
+    hasSettled: (s?.closed ?? 0) > 0,
+  }
 
   const bandSeconds = new Map<string, number>()
   points.forEach((p, i) => {
@@ -161,11 +198,14 @@ export function buildProfile(input: ProfileInput) {
     totalKwh: acc,
     peakKwh: perStep.length ? Math.max(...perStep) : 0,
     labels,
+    labelKeys,
+    crossDay,
     cumulative,
     perStep,
     states,
     stateTotal: states.reduce((s, x) => s + x.n, 0),
     unmetTop,
+    unmetScope,
     bands,
     bandTotal: totalTime,
     eventHours,

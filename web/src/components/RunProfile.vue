@@ -22,8 +22,6 @@ const TIP = {
 }
 
 const p = computed(() => props.profile)
-const n = computed(() => p.value.samples)
-const labelInterval = computed(() => Math.max(0, Math.ceil(n.value / 6) - 1))
 
 const duration = computed(() => {
   const s = Math.round(p.value.spanSeconds)
@@ -39,6 +37,52 @@ const medianKwh = computed(() => {
 })
 
 const unmetTotal = computed(() => p.value.unmetTop.reduce((s, r) => s + r.kwh, 0))
+
+/**
+ * 横轴刻度：取值用「MM-DD HH:mm」，只有跨天时才是两行（日期 + 时刻）。
+ * 换天的那一档强制显示，并清掉它两旁的常规划度 —— 否则会出现「22:5905-02」这种粘连。
+ */
+const dayBreaks = computed(() => {
+  const keys = p.value.labelKeys
+  const idx: number[] = []
+  const set = new Set<string>()
+  let prev = ''
+  keys.forEach((k, i) => {
+    const d = k.slice(0, 5)
+    if (d && d !== prev) {
+      idx.push(i)
+      set.add(k)
+      prev = d
+    }
+  })
+  return { idx, keys: set }
+})
+
+const axisLabel = computed(() => {
+  const keys = p.value.labelKeys
+  const cross = p.value.crossDay
+  const breaks = dayBreaks.value
+  const step = Math.max(1, Math.ceil(keys.length / 6))
+  const clear = Math.max(2, Math.round(step * 0.9))
+  const show = keys.map((_, i) => i % step === 0)
+  if (cross) {
+    for (const bi of breaks.idx) {
+      for (let j = Math.max(0, bi - clear); j <= Math.min(keys.length - 1, bi + clear); j++) {
+        show[j] = false
+      }
+      show[bi] = true
+    }
+  }
+  return {
+    ...AXIS_TEXT,
+    lineHeight: 11,
+    interval: (i: number) => show[i] ?? false,
+    formatter: (v: string) =>
+      cross && breaks.keys.has(v) ? `${v.slice(0, 5)}\n${v.slice(6)}` : v.slice(6),
+  }
+})
+
+const axisBottom = computed(() => (p.value.crossDay ? 28 : 18))
 
 const bandPct = (key: string) => p.value.bands.find((b) => b.key === key)?.pct ?? 0
 const bandText = (key: string) => {
@@ -56,7 +100,7 @@ const busiestHour = computed(() => {
 /* ---------------- 1. 累计交付 ---------------- */
 const cumulativeOption = computed(() => ({
   animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  grid: { left: 34, right: 10, top: 10, bottom: 18 },
+  grid: { left: 34, right: 16, top: 10, bottom: axisBottom.value },
   tooltip: {
     ...TIP,
     trigger: 'axis',
@@ -64,11 +108,11 @@ const cumulativeOption = computed(() => ({
   },
   xAxis: {
     type: 'category',
-    data: p.value.labels,
+    data: p.value.labelKeys,
     boundaryGap: false,
     axisLine: { lineStyle: { color: '#e9edf1' } },
     axisTick: { show: false },
-    axisLabel: { ...AXIS_TEXT, interval: labelInterval.value },
+    axisLabel: axisLabel.value,
   },
   yAxis: {
     type: 'value',
@@ -89,7 +133,7 @@ const cumulativeOption = computed(() => ({
 /* ---------------- 2. 单周期交付 ---------------- */
 const stepOption = computed(() => ({
   animation: false,
-  grid: { left: 34, right: 10, top: 10, bottom: 18 },
+  grid: { left: 34, right: 16, top: 10, bottom: axisBottom.value },
   tooltip: {
     ...TIP,
     trigger: 'axis',
@@ -97,10 +141,10 @@ const stepOption = computed(() => ({
   },
   xAxis: {
     type: 'category',
-    data: p.value.labels,
+    data: p.value.labelKeys,
     axisLine: { lineStyle: { color: '#e9edf1' } },
     axisTick: { show: false },
-    axisLabel: { ...AXIS_TEXT, interval: labelInterval.value },
+    axisLabel: axisLabel.value,
   },
   yAxis: {
     type: 'value',
@@ -286,15 +330,34 @@ const densityOption = computed(() => ({
       <article class="mini">
         <div class="chd">
           <h3>单车缺电 Top5</h3>
-          <span class="tip" title="max(0, 目标 − 已交付)，只统计当前在场的会话；已离场会话的缺口见运行记录">i</span>
+          <span class="scope" title="逐台缺口只能取 /state 的在场会话；已离场会话的明细后端未提供，故标注口径">仅在场</span>
+          <span
+            class="tip"
+            title="max(0, 目标 − 已交付)，逐台取在场会话。全场已结算口径的总缺口与 P90 见卡片底部（来自 /metrics）"
+            >i</span
+          >
         </div>
         <div class="cv">
           <EChart v-if="p.unmetTop.length" :option="unmetOption" :height="132" />
+          <p v-else-if="p.unmetScope.hasSettled" class="empty">
+            已结算 {{ p.unmetScope.closed }} 场，逐台明细不在接口里
+          </p>
           <p v-else-if="p.hasVehicles" class="empty">在场会话均无缺口</p>
           <p v-else class="empty">开始运行后出现</p>
         </div>
         <p class="cfoot">
-          前 5 名合计 <b class="mono">{{ unmetTotal.toFixed(2) }}</b> kWh · 柱长为 kWh
+          <template v-if="p.unmetScope.hasSettled">
+            全场已结算 <b class="mono">{{ p.unmetScope.closed }}</b> 场 · 总缺口
+            <b class="mono">{{ (p.unmetScope.totalUnmet ?? 0).toFixed(2) }}</b> kWh<template
+              v-if="p.unmetScope.p90Unmet != null"
+            >
+              · P90 <b class="mono">{{ p.unmetScope.p90Unmet.toFixed(1) }}</b></template
+            >
+          </template>
+          <template v-else-if="p.unmetTop.length">
+            在场前 5 名合计 <b class="mono">{{ unmetTotal.toFixed(2) }}</b> kWh · 柱长为 kWh
+          </template>
+          <template v-else> 柱长为 kWh · 口径为在场会话 </template>
         </p>
       </article>
 
@@ -413,6 +476,19 @@ const densityOption = computed(() => ({
   font-family: var(--font-num);
   cursor: help;
   line-height: 1;
+  flex: none;
+}
+
+/* 口径标签：提醒这张榜不是全场口径，别当成总缺口 */
+.scope {
+  font-size: 9px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 3px;
+  color: #8a5a12;
+  background: #fdf4e3;
+  border: 1px solid #f2e2c4;
+  cursor: help;
   flex: none;
 }
 

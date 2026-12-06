@@ -81,6 +81,15 @@ const profile = computed(() =>
     capacity: capacity.value,
     events: live.events,
     short: sessionShort,
+    // 已结算口径：单台榜只能给在场，总量和 P90 用 /metrics 的结算数字兜住
+    settled: {
+      closed: live.metrics?.closed_session_count ?? 0,
+      active: live.metrics?.active_session_count ?? 0,
+      unsettled: live.metrics?.unsettled_session_count ?? 0,
+      totalUnmet: live.metrics?.formal_metrics?.total_unmet_kwh ?? null,
+      p90Unmet: live.metrics?.formal_metrics?.p90_unmet_kwh ?? null,
+      eligible: live.metrics?.formal_metrics?.eligible_session_count ?? null,
+    },
   }),
 )
 
