@@ -33,10 +33,19 @@ const fmtMs = (v?: number) => (v == null ? '—' : `${v.toFixed(1)} ms`)
 const runId = computed(() => live.state?.run_id ?? '')
 const status = computed(() => live.state?.status ?? 'idle')
 
+// 后端 /state.status 直接来自事件类型：started / resumed / paused / finished
+const ACTIVE_STATUS = new Set(['started', 'resumed', 'running', 'resuming'])
+const isRunning = computed(() => ACTIVE_STATUS.has(status.value))
+
 const statusMeta = computed(() => {
   switch (status.value) {
+    case 'started':
+    case 'resumed':
     case 'running':
+    case 'resuming':
       return { label: '运行中', tone: 'ok' as const }
+    case 'pending':
+      return { label: '启动中', tone: 'warn' as const }
     case 'paused':
       return { label: '已暂停', tone: 'warn' as const }
     case 'finished':
@@ -79,7 +88,7 @@ const actions = computed(() => [
     desc: '从首条会话重新回放，仿真时钟重置到 2019-05-01 14:43:42。会写入新的运行记录。',
     label: '开始',
     tone: 'primary',
-    disabled: status.value === 'running' || !!busy.value,
+    disabled: isRunning.value || !!busy.value,
     run: () => run('start', startRun, '已请求开始回放'),
     needConfirm: false,
   },
@@ -270,7 +279,7 @@ const actions = computed(() => [
             </select>
             <button
               class="btn danger"
-              :disabled="!runId || status !== 'running' || !!busy"
+              :disabled="!runId || !isRunning || !!busy"
               @click="run('cloud', () => injectCloudLoss(runId, cloudSeconds), `已注入 ${cloudSeconds} 仿真秒断云`)"
             >
               {{ busy === 'cloud' ? '下发中…' : '注入断云' }}

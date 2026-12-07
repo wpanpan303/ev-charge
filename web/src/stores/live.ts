@@ -44,8 +44,11 @@ export const useLiveStore = defineStore('live', () => {
   let healthTimer: number | null = null
   let attached = 0
 
+  const ACTIVE_STATUS = new Set(['started', 'resumed', 'running', 'resuming'])
+  const isActiveRun = computed(() => ACTIVE_STATUS.has(state.value?.status ?? ''))
+
   const planSwitching = computed(
-    () => state.value?.status === 'running' && state.value?.execution.command_id === null,
+    () => isActiveRun.value && state.value?.execution.command_id === null,
   )
 
   const sitePower = computed<number | null>(() => {
@@ -54,7 +57,7 @@ export const useLiveStore = defineStore('live', () => {
     const ex = s.execution
     if (ex.command_id !== null) return ex.site_power_kw
     // 只有“运行中且计划切换”才沿用旧值；已结束的运行 0 kW 就是 0
-    if (s.status !== 'running') return ex.site_power_kw
+    if (!isActiveRun.value) return ex.site_power_kw
     return heldPower.value
   })
 
